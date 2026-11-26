@@ -1,6 +1,8 @@
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, Query
 
+from app.utils.json_safe import df_to_records
+
 router = APIRouter()
 
 # DataFrame rỗng dùng làm fallback khi cache chưa load xong
@@ -38,10 +40,9 @@ def get_champion_timeseries(champion_id: int, request: Request):
         if df.empty:
             raise HTTPException(status_code=404, detail="Champion không có data")
 
-        df = df.where(df.notna(), None)
         if "bucket" in df.columns:
             df["bucket"] = df["bucket"].astype(str)
-        return df.to_dict(orient="records")
+        return df_to_records(df)
     except HTTPException:
         raise
     except Exception as exc:
@@ -74,8 +75,7 @@ def get_shift_events(
         for col in ["start_bucket", "end_bucket", "peak_bucket"]:
             if col in df.columns:
                 df[col] = df[col].astype(str)
-        df = df.fillna(0)
-        return df.to_dict(orient="records")
+        return df_to_records(df)
     except HTTPException:
         raise
     except Exception:
@@ -96,7 +96,7 @@ def get_top_presence(request: Request, top_n: int = Query(10, ge=1, le=100)):
             .head(top_n)
             .merge(cache.champions, on="champion_id", how="left")
         )
-        return top.to_dict(orient="records")
+        return df_to_records(top)
     except HTTPException:
         raise
     except Exception:

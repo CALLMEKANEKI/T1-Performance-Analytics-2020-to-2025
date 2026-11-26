@@ -21,9 +21,9 @@ export default {
         purple: "#a78bfa",
       },
       fontFamily: {
-        display: ["Inter", "Arial", "sans-serif"],
-        body: ["Inter", "Arial", "sans-serif"],
-        mono: ["JetBrains Mono", "monospace"],
+        display: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+        body: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+        mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono", "Courier New", "monospace"],
       },
     },
   },

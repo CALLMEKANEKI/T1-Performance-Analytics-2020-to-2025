@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   Activity, Brain, ChevronDown, History, LayoutDashboard,
@@ -31,8 +31,29 @@ function linkClass({ isActive }) {
 export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const analyticsButtonRef = useRef(null);
+  const analyticsMenuRef = useRef(null);
   const location = useLocation();
   const analyticsActive = ANALYTICS_LINKS.some((item) => item.to === location.pathname);
+
+  useEffect(() => {
+    if (!analyticsOpen && !mobileOpen) return undefined;
+
+    function handleKeyDown(event) {
+      if (event.key !== "Escape") return;
+
+      if (analyticsOpen) {
+        const focusInMenu = analyticsMenuRef.current?.contains(document.activeElement);
+        setAnalyticsOpen(false);
+        if (focusInMenu) analyticsButtonRef.current?.focus();
+      }
+
+      if (mobileOpen) setMobileOpen(false);
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [analyticsOpen, mobileOpen]);
 
   return (
     <header className="sticky top-0 z-40 w-full border-b-2 border-accent bg-bg/95 backdrop-blur">
@@ -57,6 +78,7 @@ export default function Navbar() {
 
           <div className="relative">
             <button
+              ref={analyticsButtonRef}
               type="button"
               onClick={() => setAnalyticsOpen((open) => !open)}
               onBlur={(event) => {
@@ -75,7 +97,7 @@ export default function Navbar() {
               <Activity size={15} /> Analytics <ChevronDown size={14} />
             </button>
             {analyticsOpen && (
-              <div className="absolute left-0 top-full mt-2 min-w-52 rounded-lg border border-border bg-surface p-1 shadow-xl">
+              <div ref={analyticsMenuRef} className="absolute left-0 top-full mt-2 min-w-52 rounded-lg border border-border bg-surface p-1 shadow-xl">
                 {ANALYTICS_LINKS.map((item) => {
                   const Icon = item.icon;
                   return (
