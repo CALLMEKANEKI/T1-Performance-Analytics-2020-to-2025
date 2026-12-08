@@ -352,13 +352,13 @@ export default function Players() {
           <Roster players={players} selected={selected} onSelect={setSelected} loading={loadingList} error={rosterError} />
           <div className="min-w-0 space-y-4">
             <Panel>
-              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+              {loadingOpponents ? <div className="animate-pulse space-y-2" aria-label="Đang tải danh sách đối thủ"><div className="h-3 w-24 rounded bg-surfaceHover" /><div className="h-10 w-full rounded-lg bg-surfaceHover" /></div> : <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
                 <label htmlFor="opponent-select" className="shrink-0 text-xs font-medium uppercase tracking-wide text-textMuted">Đối thủ</label>
                 <select id="opponent-select" aria-label="Chọn đội đối thủ" value={selectedOpponent?.id_team ?? ""} onChange={(event) => setSelectedOpponent(opponents.find((item) => String(item.id_team) === event.target.value) ?? null)} disabled={loadingOpponents || !!opponentError} className="min-w-0 flex-1 rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none">
                   <option value="">{loadingOpponents ? "Đang tải đối thủ…" : "-- Chọn đối thủ --"}</option>
                   {opponents.map((opponent) => <option key={opponent.id_team} value={opponent.id_team}>{opponent.name} ({opponent.total_games} games)</option>)}
                 </select>
-              </div>
+              </div>}
               {opponentError && <div className="mt-3"><ErrorMessage>{opponentError}</ErrorMessage></div>}
             </Panel>
             <Panel title={selected && selectedOpponent ? `${selected.ingame_name} vs ${selectedOpponent.name}` : "Champion picks vs đối thủ"} subtitle="Top 15 champion theo số game">
