@@ -200,6 +200,7 @@ export default function Players() {
     win_rate: Number.isFinite(Number(year.win_rate)) ? Number((Number(year.win_rate) * 100).toFixed(1)) : 0,
     games: safeNumber(year.total_games),
   }));
+  const topVsData = useMemo(() => [...vsData].sort((a, b) => safeNumber(b.games_played) - safeNumber(a.games_played)).slice(0, 15), [vsData]);
   const clusterGroups = useMemo(() => ["Core Roster", "Veteran", "Outlier"].map((label) => ({
     label,
     color: CLUSTER_COLORS[label],
@@ -370,7 +371,7 @@ export default function Players() {
                   <table className="w-full min-w-[540px] text-left">
                     <thead><tr className="border-b border-border bg-bg/50">{["Champion", "Games", "Wins", "Win Rate"].map((heading) => <th key={heading} className="px-4 py-3 text-xs font-medium uppercase tracking-widest text-textMuted">{heading}</th>)}</tr></thead>
                     <tbody className="divide-y divide-border/40">
-                      {vsData.slice(0, 15).map((row) => {
+                      {topVsData.map((row) => {
                         const games = safeNumber(row.games_played);
                         const wins = safeNumber(row.wins);
                         const rawRate = games > 0 ? wins / games : null;
