@@ -1,43 +1,47 @@
 import { useState } from "react";
-import { getChampionImageUrl, STATIC_BASE } from "../lib/api";
+import { STATIC_BASE } from "../lib/api";
+import ChampionAvatar from "./ChampionAvatar";
+
+function displayPosition(value) {
+  const position = String(value ?? "").trim();
+  return !position || position.toLowerCase() === "nan" ? "—" : position.toUpperCase();
+}
 
 export default function LineupRow({ pick }) {
   const [playerImgError, setPlayerImgError] = useState(false);
+  const playerName = String(pick?.ingame_name ?? "").trim();
+  const championName = String(pick?.champion_name ?? "").trim();
 
   return (
     <div className="flex items-center gap-3 py-1.5">
-      {/* Champion icon */}
-      <img
-        src={getChampionImageUrl(pick.champion_name)}
-        alt={pick.champion_name}
-        title={pick.champion_name}
-        className="w-9 h-9 rounded-lg border border-border object-cover bg-bg shrink-0"
-        onError={(e) => { e.currentTarget.style.opacity = "0.2"; }}
-      />
+      <ChampionAvatar championName={championName} size={36} className="rounded-lg" />
 
-      {/* Player avatar */}
-      {playerImgError ? (
-        <div className="w-7 h-7 rounded-full border border-border bg-bg flex items-center justify-center shrink-0">
-          <span className="text-[10px] font-display font-bold text-textMuted">
-            {pick.ingame_name?.charAt(0)?.toUpperCase()}
+      {playerImgError || !playerName ? (
+        <div
+          role="img"
+          aria-label={`${playerName || "Unknown player"} player avatar`}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-bg"
+        >
+          <span className="font-display text-[10px] font-bold text-textMuted">
+            {playerName.charAt(0).toUpperCase() || "?"}
           </span>
         </div>
       ) : (
         <img
-          src={`${STATIC_BASE}/static/players/${encodeURIComponent(pick.ingame_name)}.png`}
-          alt={pick.ingame_name}
-          className="w-7 h-7 rounded-full border border-border object-cover bg-bg shrink-0"
+          src={`${STATIC_BASE}/static/players/${encodeURIComponent(playerName)}.png`}
+          alt={`${playerName} player avatar`}
+          className="h-7 w-7 shrink-0 rounded-full border border-border bg-bg object-cover"
           onError={() => setPlayerImgError(true)}
         />
       )}
 
       <div className="min-w-0 flex-1">
-        <div className="text-sm text-text font-medium truncate">{pick.ingame_name}</div>
-        <div className="text-xs text-textMuted truncate">{pick.champion_name}</div>
+        <div className="truncate text-sm font-medium text-text">{playerName || "—"}</div>
+        <div className="truncate text-xs text-textMuted">{championName || "—"}</div>
       </div>
 
-      <span className="text-[10px] text-textMuted font-mono uppercase shrink-0 bg-bg border border-border px-1.5 py-0.5 rounded">
-        {pick.position}
+      <span className="shrink-0 rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-[10px] uppercase text-textMuted">
+        {displayPosition(pick?.position)}
       </span>
     </div>
   );
