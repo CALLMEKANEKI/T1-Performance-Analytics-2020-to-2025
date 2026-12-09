@@ -1,28 +1,39 @@
-import { getChampionImageUrl } from "../lib/api";
+import ChampionAvatar from "./ChampionAvatar";
 
 export default function BansStrip({ bans, label }) {
   return (
     <div>
-      <div className="text-[10px] text-textMuted uppercase tracking-wider font-medium mb-1.5">
+      <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-textMuted">
         {label}
       </div>
-      <div className="flex gap-1.5 flex-wrap">
-        {bans.map((b) => (
-          <div key={b.ban_order} className="relative group" title={b.champion_name}>
-            <img
-              src={getChampionImageUrl(b.champion_name)}
-              alt={b.champion_name}
-              className="w-7 h-7 rounded-lg border border-border object-cover bg-bg opacity-40 grayscale"
-              onError={(e) => { e.currentTarget.style.visibility = "hidden"; }}
-            />
-            {/* X overlay */}
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div className="w-[90%] h-px bg-loss rotate-45 absolute" />
-              <div className="w-[90%] h-px bg-loss -rotate-45 absolute" />
-            </div>
-          </div>
-        ))}
-      </div>
+      {Array.isArray(bans) && bans.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {bans.map((ban, index) => {
+            const championName = String(ban?.champion_name ?? "").trim();
+            return (
+              <span
+                key={ban?.ban_order ?? championName ?? index}
+                className="group relative"
+                title={championName || "Champion bị ban"}
+                role="img"
+                aria-label={`${championName || "Champion"} bị ban`}
+              >
+                <ChampionAvatar
+                  championName={championName}
+                  size={28}
+                  className="rounded-lg opacity-40 grayscale"
+                />
+                <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <span className="absolute h-px w-[90%] rotate-45 bg-loss" />
+                  <span className="absolute h-px w-[90%] -rotate-45 bg-loss" />
+                </span>
+              </span>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-xs text-textMuted">Không có bans.</p>
+      )}
     </div>
   );
 }
