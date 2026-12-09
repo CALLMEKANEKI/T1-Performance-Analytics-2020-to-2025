@@ -285,6 +285,11 @@ export default function Players() {
                           <Tooltip {...TOOLTIP_STYLE} formatter={(value, name) => name === "wins" ? [`${value} thắng`, "Thắng"] : name === "losses" ? [`${value} thua`, "Thua"] : [`${value}%`, "Win rate"]} />
                           <Legend {...LEGEND_PROPS} formatter={legendFormatter({ wins: "Thắng", losses: "Thua", win_rate: "Win rate" })} />
                           <Bar dataKey="wins" stackId="games" fill={CHART_COLORS.win} name="wins" />
+              
+              
+              
+              
+              
                           <Bar dataKey="losses" stackId="games" fill={CHART_COLORS.loss} name="losses" radius={[0, 3, 3, 0]} />
                           <Line yAxisId="wr" type="monotone" dataKey="win_rate" name="win_rate" stroke={CHART_COLORS.amber} strokeWidth={1.7} dot={false} />
                         </ComposedChart>
