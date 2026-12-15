@@ -20,7 +20,20 @@ function formatErrorDetail(detail) {
 }
 
 async function request(path, options = {}, structuredErrors = false) {
-  const res = await fetch(`${BASE_URL}${path}`, options);
+  const method = (options.method || "GET").toUpperCase();
+  const retryable = method === "GET";
+  let res;
+  for (let attempt = 0; attempt < (retryable ? 2 : 1); attempt += 1) {
+    try {
+      res = await fetch(`${BASE_URL}${path}`, options);
+    } catch (error) {
+      if (!retryable || attempt === 1 || error?.name === "AbortError") throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      continue;
+    }
+    if (![502, 503, 504].includes(res.status) || !retryable || attempt === 1) break;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
   if (!res.ok) {
     let errorDetail = `API error ${res.status}: ${path}`;
     try {
