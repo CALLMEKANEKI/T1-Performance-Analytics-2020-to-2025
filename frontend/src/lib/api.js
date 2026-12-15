@@ -155,14 +155,22 @@ export const api = {
 
   // Admin API
   admin: {
-    champions: ({ search = "", page = 1, pageSize = 30 } = {}) =>
-      get(`/admin/champions?search=${search}&page=${page}&page_size=${pageSize}`),
-    players: ({ search = "", page = 1, pageSize = 30 } = {}) =>
-      get(`/admin/players?search=${search}&page=${page}&page_size=${pageSize}`),
-    teams: ({ search = "", page = 1, pageSize = 30 } = {}) =>
-      get(`/admin/teams?search=${search}&page=${page}&page_size=${pageSize}`),
-    tournaments: ({ search = "", page = 1, pageSize = 30 } = {}) =>
-      get(`/admin/tournaments?search=${search}&page=${page}&page_size=${pageSize}`),
+    champions: ({ search = "", page = 1, pageSize = 30, signal } = {}) => {
+      const params = new URLSearchParams({ search, limit: String(pageSize), offset: String((page - 1) * pageSize) });
+      return get(`/admin/champions?${params.toString()}`, { signal });
+    },
+    players: ({ search = "", page = 1, pageSize = 30, signal } = {}) => {
+      const params = new URLSearchParams({ search, limit: String(pageSize), offset: String((page - 1) * pageSize) });
+      return get(`/admin/players?${params.toString()}`, { signal });
+    },
+    teams: ({ search = "", page = 1, pageSize = 30, signal } = {}) => {
+      const params = new URLSearchParams({ search, limit: String(pageSize), offset: String((page - 1) * pageSize) });
+      return get(`/admin/teams?${params.toString()}`, { signal });
+    },
+    tournaments: ({ search = "", page = 1, pageSize = 30, signal } = {}) => {
+      const params = new URLSearchParams({ search, limit: String(pageSize), offset: String((page - 1) * pageSize) });
+      return get(`/admin/tournaments?${params.toString()}`, { signal });
+    },
     updateChampion: (id, body) => put(`/admin/champions/${id}`, body),
     updatePlayer: (id, body) => put(`/admin/players/${id}`, body),
     updateTeam: (id, body) => put(`/admin/teams/${id}`, body),
