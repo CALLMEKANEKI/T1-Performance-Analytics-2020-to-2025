@@ -6,6 +6,7 @@ import {
 import clsx from "clsx";
 import { api, BASE_URL, requestRaw } from "../lib/api";
 import Panel from "../components/Panel";
+import FeatureLockedModal from "../components/FeatureLockedModal";
 
 const TABS = ["Import", "Champions", "Players", "Teams", "Tournaments"];
 const PAGE_SIZE = 30;
@@ -14,39 +15,6 @@ const LOCKED = import.meta.env.VITE_ADMIN_UNLOCKED !== "true";
 const LOCK_MSG = "Chức năng này hiện chưa khả dụng trong phiên bản Demo.";
 
 // Note: use `requestRaw` from `lib/api` for raw DELETE/POST endpoints so errors are handled uniformly
-
-// ── Lock Modal ────────────────────────────────────────────────
-function LockedModal({ onClose }) {
-  const dialogRef = useRef(null);
-  const closeRef = useRef(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    closeRef.current?.focus();
-    const onKeyDown = (event) => { if (event.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); previous?.focus?.(); };
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 animate-fade-in" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="feature-locked-title" className="bg-surface border border-border rounded-xl p-6 w-[calc(100%-2rem)] max-w-sm shadow-xl">
-        <div className="flex items-center gap-3 mb-3">
-          <div className="w-9 h-9 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center shrink-0">
-            <Lock size={16} className="text-accent" />
-          </div>
-          <h3 id="feature-locked-title" className="font-display font-semibold text-text">Chức năng bị khoá</h3>
-        </div>
-        <p className="text-sm text-textMuted leading-relaxed mb-5">{LOCK_MSG}</p>
-        <button
-          ref={closeRef}
-          onClick={onClose}
-          className="w-full px-4 py-2 text-sm bg-surfaceHover border border-border rounded-lg text-text hover:bg-surface transition-colors"
-        >
-          Đóng
-        </button>
-      </div>
-    </div>
-  );
-}
 
 // ── Inline edit cell ──────────────────────────────────────────
 function EditCell({ value, onSave, onLocked }) {
@@ -611,7 +579,7 @@ export default function Admin() {
       </div>
 
       {/* Lock modal */}
-      {showLocked && <LockedModal onClose={() => setShowLocked(false)} />}
+      {showLocked && <FeatureLockedModal onClose={() => setShowLocked(false)} />}
     </div>
   );
 }
