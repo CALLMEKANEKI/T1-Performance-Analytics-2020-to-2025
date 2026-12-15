@@ -279,6 +279,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
   const handleSearch = (val) => { setSearch(val); setPage(1); };
 
   const handleUpdate = async (id, field, value) => {
+    if (LOCKED) { onLocked(); return; }
     if (!updateFn) return;
     try {
       const res = await updateFn(id, { [field]: value });
@@ -288,6 +289,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
   };
 
   const handleDelete = async () => {
+    if (LOCKED) { onLocked(); return; }
     if (!deleteTarget || !deleteFn) return;
     try {
       const res = await deleteFn(deleteTarget.id);
@@ -298,6 +300,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
   };
 
   const handleCreate = async (form) => {
+    if (LOCKED) { onLocked(); return; }
     if (!createFn) return;
     try {
       const res = await createFn(form);
@@ -362,6 +365,9 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
                     ))}
                   </tr>
                 ))
+              : data.length === 0 ? (
+                  <tr><td colSpan={columns.length + 1} className="px-4 py-10 text-center text-sm text-textMuted">Không có dữ liệu phù hợp.</td></tr>
+                )
               : data.map((row) => (
                   <tr key={row[idKey]} className="border-b border-border/50 hover:bg-surfaceHover/30 transition-colors">
                     {columns.map((col) => (
@@ -417,9 +423,12 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
       </div>
 
       {errorMsg && (
-        <div className="flex items-center justify-between bg-loss/10 border border-loss/30 rounded-xl px-4 py-3">
+        <div role="alert" className="flex items-center justify-between gap-3 bg-loss/10 border border-loss/30 rounded-xl px-4 py-3">
           <span className="text-sm text-loss">{errorMsg}</span>
-          <button onClick={() => setErrorMsg(null)} className="text-loss hover:opacity-70"><X size={14} /></button>
+          <div className="flex items-center gap-3 shrink-0">
+            <button onClick={() => load()} className="text-xs text-loss underline">Thử lại</button>
+            <button aria-label="Đóng thông báo lỗi" onClick={() => setErrorMsg(null)} className="text-loss hover:opacity-70"><X size={14} /></button>
+          </div>
         </div>
       )}
 
@@ -547,10 +556,13 @@ export default function Admin() {
       )}
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-border">
+      <div role="tablist" aria-label="Admin sections" className="flex gap-1 border-b border-border">
         {TABS.map((tab) => (
           <button
             key={tab}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
             onClick={() => setActiveTab(tab)}
             className={clsx(
               "px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px",
