@@ -143,6 +143,13 @@ PostgreSQL (Neon serverless)
 
 ---
 
+## Environment variables (Backend)
+
+- `ADMIN_WRITE_ENABLED=false` (default): khóa toàn bộ thao tác ghi của Admin API, bao gồm import preview/import và CRUD. Chỉ đặt `true` khi chủ động cho phép ghi dữ liệu.
+- `ADMIN_API_KEY`: khóa xác thực Admin API; tiếp tục được áp dụng như hiện tại.
+- `CORS_ORIGINS`: danh sách origin cố định, phân tách bằng dấu phẩy.
+- `CORS_ORIGIN_REGEX`: regex bổ sung cho các origin preview Vercel. Mặc định cho phép các subdomain HTTPS thuộc `t1-performance-analytics*.vercel.app`. Không dùng wildcard origin.
+
 ## Chạy local
 
 ```bash
