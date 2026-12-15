@@ -283,6 +283,7 @@ function ImportTab({ onLocked }) {
 // ── Master Table ──────────────────────────────────────────────
 function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFields, nameKey, onLocked }) {
   const [data, setData] = useState([]);
+  const [total, setTotal] = useState(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -294,7 +295,10 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
     setLoading(true);
     setErrorMsg(null);
     fetchFn({ search: s, page: p, pageSize: PAGE_SIZE, signal })
-      .then((res) => setData(Array.isArray(res) ? res : (res.data ?? [])))
+      .then((res) => {
+        setData(Array.isArray(res) ? res : (res.data ?? []));
+        setTotal(Number.isFinite(res?.total) ? res.total : null);
+      })
       .catch((e) => { if (e?.name !== "AbortError") setErrorMsg(e?.message || String(e)); })
       .finally(() => { if (!signal?.aborted) setLoading(false); });
   };
@@ -348,7 +352,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
             className="bg-transparent text-sm text-text placeholder:text-textMuted focus:outline-none flex-1"
           />
         </div>
-        <span className="text-xs text-textMuted flex-1">{data.length} records (trang {page})</span>
+        <span className="text-xs text-textMuted flex-1">{total ?? data.length} records (trang {page})</span>
         {createFn && (
           <button
             onClick={() => LOCKED ? onLocked() : setShowAdd(true)}
@@ -437,7 +441,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
         <span className="text-xs text-textMuted font-mono">Trang {page}</span>
         <button
           onClick={() => setPage((p) => p + 1)}
-          disabled={data.length < PAGE_SIZE}
+          disabled={total !== null ? page * PAGE_SIZE >= total : data.length < PAGE_SIZE}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-textMuted hover:text-text disabled:opacity-30 transition-colors hover:bg-surfaceHover"
         >
           Sau <ChevronRight size={16} />
