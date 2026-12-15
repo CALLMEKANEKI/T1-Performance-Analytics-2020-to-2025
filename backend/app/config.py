@@ -75,6 +75,8 @@ class AppConfig:
 
     # Admin / protected endpoints
     ADMIN_API_KEY: str = os.getenv("ADMIN_API_KEY", "")
+    # Demo-safe default: writes remain disabled unless explicitly enabled.
+    ADMIN_WRITE_ENABLED: bool = _env_bool("ADMIN_WRITE_ENABLED", "false")
 
     # Paths
     STATIC_DIR: Path = Path(
@@ -97,6 +99,10 @@ class AppConfig:
 
     # CORS Origins
     CORS_ORIGINS: list[str] = _resolve_cors_origins()
+    CORS_ORIGIN_REGEX: str = os.getenv(
+        "CORS_ORIGIN_REGEX",
+        r"https://t1-performance-analytics[a-z0-9-]*\\.vercel\\.app",
+    )
 
 
 class AgentConfig(AppConfig):
