@@ -10,24 +10,34 @@ import Panel from "../components/Panel";
 const TABS = ["Import", "Champions", "Players", "Teams", "Tournaments"];
 const PAGE_SIZE = 30;
 // ── LOCK CONFIG ───────────────────────────────────────────────
-const LOCKED = true;
-const LOCK_MSG = "Chức năng này đang bị khoá trong môi trường demo. Liên hệ admin để được cấp quyền.";
+const LOCKED = import.meta.env.VITE_ADMIN_UNLOCKED !== "true";
+const LOCK_MSG = "Chức năng này hiện chưa khả dụng trong phiên bản Demo.";
 
 // Note: use `requestRaw` from `lib/api` for raw DELETE/POST endpoints so errors are handled uniformly
 
 // ── Lock Modal ────────────────────────────────────────────────
 function LockedModal({ onClose }) {
+  const dialogRef = useRef(null);
+  const closeRef = useRef(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    closeRef.current?.focus();
+    const onKeyDown = (event) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKeyDown);
+    return () => { document.removeEventListener("keydown", onKeyDown); previous?.focus?.(); };
+  }, [onClose]);
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 animate-fade-in">
-      <div className="bg-surface border border-border rounded-xl p-6 w-full max-w-sm shadow-xl">
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 animate-fade-in" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="feature-locked-title" className="bg-surface border border-border rounded-xl p-6 w-[calc(100%-2rem)] max-w-sm shadow-xl">
         <div className="flex items-center gap-3 mb-3">
           <div className="w-9 h-9 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center shrink-0">
             <Lock size={16} className="text-accent" />
           </div>
-          <h3 className="font-display font-semibold text-text">Chức năng bị khoá</h3>
+          <h3 id="feature-locked-title" className="font-display font-semibold text-text">Chức năng bị khoá</h3>
         </div>
         <p className="text-sm text-textMuted leading-relaxed mb-5">{LOCK_MSG}</p>
         <button
+          ref={closeRef}
           onClick={onClose}
           className="w-full px-4 py-2 text-sm bg-surfaceHover border border-border rounded-lg text-text hover:bg-surface transition-colors"
         >
@@ -280,16 +290,21 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
 
-  const load = (s = search, p = page) => {
+  const load = (s = search, p = page, signal) => {
     setLoading(true);
-    fetchFn({ search: s, page: p, pageSize: PAGE_SIZE })
+    setErrorMsg(null);
+    fetchFn({ search: s, page: p, pageSize: PAGE_SIZE, signal })
       .then((res) => setData(Array.isArray(res) ? res : (res.data ?? [])))
-      .catch((e) => setErrorMsg(e?.message || String(e)))
-      .finally(() => setLoading(false));
+      .catch((e) => { if (e?.name !== "AbortError") setErrorMsg(e?.message || String(e)); })
+      .finally(() => { if (!signal?.aborted) setLoading(false); });
   };
 
-  useEffect(() => { load(); }, [page]);
-  const handleSearch = (val) => { setSearch(val); setPage(1); load(val, 1); };
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => load(search, page, controller.signal), 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [search, page]);
+  const handleSearch = (val) => { setSearch(val); setPage(1); };
 
   const handleUpdate = async (id, field, value) => {
     if (!updateFn) return;
@@ -329,7 +344,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
           <input
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
-            placeholder="Tìm kiếm..."
+            aria-label="Tìm kiếm dữ liệu" placeholder="Tìm kiếm..."
             className="bg-transparent text-sm text-text placeholder:text-textMuted focus:outline-none flex-1"
           />
         </div>
@@ -355,11 +370,11 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
           <thead className="bg-surface">
             <tr className="border-b border-border">
               {columns.map((col) => (
-                <th key={col.key} className="text-left text-xs text-textMuted uppercase tracking-wider px-4 py-3 font-medium whitespace-nowrap">
+                <th key={col.key} scope="col" className="text-left text-xs text-textMuted uppercase tracking-wider px-4 py-3 font-medium whitespace-nowrap">
                   {col.label}
                 </th>
               ))}
-              <th className="text-left text-xs text-textMuted uppercase tracking-wider px-4 py-3 font-medium">
+              <th scope="col" className="text-left text-xs text-textMuted uppercase tracking-wider px-4 py-3 font-medium">
                 {LOCKED ? <Lock size={11} className="text-textMuted/40" /> : "Hành động"}
               </th>
             </tr>
