@@ -23,6 +23,8 @@ export const CHART_COLORS = {
   amber: "var(--color-amber)",
   purple: "var(--color-purple)",
   gray: "#64748b",
+  partnerHigh: "#8b5cf6",
+  partnerLow: "#94a3b8",
 };
 
 export const LEGEND_PROPS = {

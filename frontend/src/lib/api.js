@@ -3,15 +3,37 @@ const rawApiUrl = (import.meta.env.VITE_API_URL || "http://localhost:8000").repl
 export const BASE_URL = `${rawApiUrl}/api`;
 export const STATIC_BASE = rawApiUrl;
 
-async function request(path, options = {}) {
+function formatErrorDetail(detail) {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item) => {
+      if (item && typeof item === "object") {
+        const location = Array.isArray(item.loc) ? item.loc.join(".") : "";
+        const message = item.msg || item.message || "";
+        return [location, message].filter(Boolean).join(": ") || JSON.stringify(item);
+      }
+      return String(item);
+    }).join("; ");
+  }
+  if (detail && typeof detail === "object") return JSON.stringify(detail);
+  return String(detail);
+}
+
+async function request(path, options = {}, structuredErrors = false) {
   const res = await fetch(`${BASE_URL}${path}`, options);
   if (!res.ok) {
     let errorDetail = `API error ${res.status}: ${path}`;
     try {
       const errorData = await res.json();
-      if (errorData.detail) errorDetail = errorData.detail;
+      if (errorData.detail !== undefined && errorData.detail !== null) {
+        errorDetail = structuredErrors
+          ? formatErrorDetail(errorData.detail)
+          : errorData.detail;
+      }
     } catch (_) {}
-    throw new Error(errorDetail);
+    const error = new Error(errorDetail);
+    if (structuredErrors) error.status = res.status;
+    throw error;
   }
   return res.json();
 }
@@ -25,7 +47,7 @@ async function get(path, options = {}) {
   return request(path, options);
 }
 
-async function post(path, body, isFormData = false, options = {}) {
+async function post(path, body, isFormData = false, options = {}, structuredErrors = false) {
   const base = { method: "POST" };
   if (isFormData) {
     base.body = body;
@@ -33,7 +55,7 @@ async function post(path, body, isFormData = false, options = {}) {
     base.headers = { "Content-Type": "application/json", ...(options.headers ?? {}) };
     base.body = JSON.stringify(body);
   }
-  return request(path, { ...options, ...base });
+  return request(path, { ...options, ...base }, structuredErrors);
 }
 
 async function put(path, body, options = {}) {
@@ -95,14 +117,14 @@ export const api = {
   playerClusters: () => get("/stats/player-clusters"),
 
   // Model 4: Champion synergy network
-  synergy: ({ year, minGames = 5, champion } = {}) => {
+  synergy: ({ year, minGames = 5, champion } = {}, options = {}) => {
     const params = new URLSearchParams();
     if (year) params.set("year", year);
     params.set("min_games", minGames);
     if (champion) params.set("champion", champion);
-    return get(`/stats/synergy?${params.toString()}`);
+    return get(`/stats/synergy?${params.toString()}`, options);
   },
-  synergyTopPairs: (arg1, arg2, arg3, arg4) => {
+  synergyTopPairs: (arg1, arg2, arg3, arg4, options = {}) => {
     let limit = 20;
     let mode = "synergy";
     let minGames = 5;
@@ -125,11 +147,11 @@ export const api = {
     params.set("mode", mode);
     params.set("min_games", minGames);
     if (year) params.set("year", year);
-    return get(`/stats/synergy/top-pairs?${params.toString()}`);
+    return get(`/stats/synergy/top-pairs?${params.toString()}`, options);
   },
 
   // Agent API
-  askAgent: (question) => post("/agent/ask", { question }),
+  askAgent: (question, options = {}) => post("/agent/ask", { question }, false, options, true),
 
   // Admin API
   admin: {
