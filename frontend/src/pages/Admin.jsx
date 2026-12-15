@@ -237,7 +237,7 @@ function ImportTab({ onLocked }) {
           </div>
           <button
             onClick={handleImport}
-            disabled={loading || LOCKED}
+            disabled={loading}
             className="bg-accent hover:bg-accent/80 text-white px-5 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
           >
             {LOCKED ? <span className="flex items-center gap-2"><Lock size={13} /> Bị khoá</span> : "Xác nhận Import"}
