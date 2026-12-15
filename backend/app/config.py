@@ -101,7 +101,7 @@ class AppConfig:
     CORS_ORIGINS: list[str] = _resolve_cors_origins()
     CORS_ORIGIN_REGEX: str = os.getenv(
         "CORS_ORIGIN_REGEX",
-        r"https://t1-performance-analytics[a-z0-9-]*\\.vercel\\.app",
+        r"https://t1-performance-analytics[a-z0-9-]*\.vercel\.app",
     )
 
 
