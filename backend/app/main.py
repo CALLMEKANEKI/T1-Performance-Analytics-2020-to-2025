@@ -45,6 +45,7 @@ app = FastAPI(title=AppConfig.APP_TITLE, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=AppConfig.CORS_ORIGINS,
+    allow_origin_regex=AppConfig.CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-Admin-Key"],
