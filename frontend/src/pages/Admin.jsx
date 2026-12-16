@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Upload, Search, ChevronLeft, ChevronRight, Check, X,
-  Edit2, Trash2, Plus, Download, Lock, AlertTriangle
+  Edit2, Trash2, Plus, Download, Lock
 } from "lucide-react";
 import clsx from "clsx";
 import { api, BASE_URL, requestRaw } from "../lib/api";
@@ -13,6 +13,18 @@ const PAGE_SIZE = 30;
 // ── LOCK CONFIG ───────────────────────────────────────────────
 const LOCKED = import.meta.env.VITE_ADMIN_UNLOCKED !== "true";
 const LOCK_MSG = "Chức năng này hiện chưa khả dụng trong phiên bản Demo.";
+
+function formatCellValue(value) {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "boolean") return value ? "Có" : "Không";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "—";
+  if (typeof value === "string") {
+    const normalized = value.trim();
+    if (!normalized || normalized.toLowerCase() === "nan" || normalized.toLowerCase() === "null" || normalized.toLowerCase() === "undefined") return "—";
+    return normalized;
+  }
+  return String(value);
+}
 
 // Note: use `requestRaw` from `lib/api` for raw DELETE/POST endpoints so errors are handled uniformly
 
@@ -32,7 +44,7 @@ function EditCell({ value, onSave, onLocked }) {
 
   if (!editing) return (
     <div className="flex items-center gap-1.5 group cursor-pointer" onClick={start}>
-      <span className="text-sm text-text">{value || "—"}</span>
+      <span className="text-sm text-text">{formatCellValue(value)}</span>
       <Edit2 size={11} className={clsx(
         "opacity-0 group-hover:opacity-100 transition-opacity",
         onLocked ? "text-textMuted/40" : "text-textMuted"
@@ -379,7 +391,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
                             onLocked={LOCKED ? onLocked : undefined}
                           />
                         ) : (
-                          <span className="text-text">{row[col.key] ?? "—"}</span>
+                          <span className="text-text">{formatCellValue(row[col.key])}</span>
                         )}
                       </td>
                     ))}
