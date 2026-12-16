@@ -19,7 +19,7 @@ function formatErrorDetail(detail) {
   return String(detail);
 }
 
-async function request(path, options = {}, structuredErrors = false) {
+async function performRequest(path, options = {}, structuredErrors = false) {
   const method = (options.method || "GET").toUpperCase();
   const retryable = method === "GET";
   let res;
@@ -49,6 +49,33 @@ async function request(path, options = {}, structuredErrors = false) {
     throw error;
   }
   return res.json();
+}
+
+
+let activeSlowRequests = 0;
+
+async function request(path, options = {}, structuredErrors = false) {
+  let slowTimer;
+  let announced = false;
+  slowTimer = setTimeout(() => {
+    announced = true;
+    activeSlowRequests += 1;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("api:slow-start"));
+    }
+  }, 4000);
+
+  try {
+    return await performRequest(path, options, structuredErrors);
+  } finally {
+    clearTimeout(slowTimer);
+    if (announced) {
+      activeSlowRequests = Math.max(0, activeSlowRequests - 1);
+      if (typeof window !== "undefined" && activeSlowRequests === 0) {
+        window.dispatchEvent(new Event("api:slow-end"));
+      }
+    }
+  }
 }
 
 // Expose a thin raw request helper for ad-hoc endpoints (DELETE, custom POSTs)
