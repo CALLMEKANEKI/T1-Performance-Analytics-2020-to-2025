@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 import Navbar from "./components/Navbar";
+import ServerStatusBanner from "./components/ServerStatusBanner";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const Players = lazy(() => import("./pages/Players"));
@@ -54,5 +55,5 @@ function RouteContent() {
 }
 
 export default function App() {
-  return <div className="min-h-screen bg-bg"><Navbar /><main className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8"><RouteContent /></main></div>;
+  return <div className="min-h-screen bg-bg"><Navbar /><main className="mx-auto w-full max-w-[1400px] px-4 py-4 sm:px-6 lg:px-8"><ServerStatusBanner /><RouteContent /></main></div>;
 }
