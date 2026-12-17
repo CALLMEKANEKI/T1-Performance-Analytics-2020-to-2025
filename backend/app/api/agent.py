@@ -29,6 +29,7 @@ def ask_sql(req: AskRequest, request: Request):
 
     return {
         "question": result["question"],
+        "intent": result["intent"],
         "sql": result["sql"],
         "success": result["success"],
         "answer": result["answer"],

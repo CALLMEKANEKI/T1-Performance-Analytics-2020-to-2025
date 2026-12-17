@@ -32,9 +32,18 @@ logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(verify_admin_key)])
 
 
+def require_write_enabled() -> None:
+    """Block every Admin mutation unless explicitly enabled by the deployment."""
+    if not AppConfig.ADMIN_WRITE_ENABLED:
+        raise HTTPException(
+            status_code=403,
+            detail="Chức năng ghi dữ liệu đang bị khóa trong bản demo.",
+        )
+
+
 # ── Import ────────────────────────────────────────────────────────────────────
 
-@router.post("/import/preview")
+@router.post("/import/preview", dependencies=[Depends(require_write_enabled)])
 async def preview_import(file: UploadFile = File(...)):
     """
     Đọc Excel, trả về preview 5 dòng đầu của sheet chính. Không write gì vào DB.
@@ -55,7 +64,7 @@ async def preview_import(file: UploadFile = File(...)):
     }
 
 
-@router.post("/import")
+@router.post("/import", dependencies=[Depends(require_write_enabled)])
 async def import_excel(request: Request, file: UploadFile = File(...)):
     """
     Upload Excel → chạy ETL → trả về số records đã import.
@@ -203,7 +212,7 @@ def list_tournaments_admin(
 
 # ── Master data: update ───────────────────────────────────────────────────────
 
-@router.put("/champions/{champion_id}")
+@router.put("/champions/{champion_id}", dependencies=[Depends(require_write_enabled)])
 def update_champion(champion_id: int, body: dict):
     allowed = {"name", "image_url"}
     updates = {k: v for k, v in body.items() if k in allowed}
@@ -229,7 +238,7 @@ def update_champion(champion_id: int, body: dict):
         raise HTTPException(status_code=500, detail="Cập nhật champion thất bại.")
 
 
-@router.put("/players/{player_id}")
+@router.put("/players/{player_id}", dependencies=[Depends(require_write_enabled)])
 def update_player(player_id: int, body: dict):
     allowed = {"ingame_name", "full_name", "position", "country", "photo_url"}
     updates = {k: v for k, v in body.items() if k in allowed}
@@ -255,7 +264,7 @@ def update_player(player_id: int, body: dict):
         raise HTTPException(status_code=500, detail="Cập nhật player thất bại.")
 
 
-@router.put("/teams/{team_id}")
+@router.put("/teams/{team_id}", dependencies=[Depends(require_write_enabled)])
 def update_team(team_id: int, body: dict):
     allowed = {"name", "region", "logo_url"}
     updates = {k: v for k, v in body.items() if k in allowed}
@@ -307,7 +316,7 @@ class TournamentCreate(BaseModel):
 
 # ── CREATE ────────────────────────────────────────────────────────────────────
 
-@router.post("/champions")
+@router.post("/champions", dependencies=[Depends(require_write_enabled)])
 def create_champion(body: ChampionCreate):
     try:
         with engine.begin() as conn:
@@ -322,7 +331,7 @@ def create_champion(body: ChampionCreate):
         raise HTTPException(status_code=500, detail="Không thể tạo champion mới.")
 
 
-@router.post("/players")
+@router.post("/players", dependencies=[Depends(require_write_enabled)])
 def create_player(body: PlayerCreate):
     try:
         with engine.begin() as conn:
@@ -337,7 +346,7 @@ def create_player(body: PlayerCreate):
         raise HTTPException(status_code=500, detail="Không thể tạo player mới.")
 
 
-@router.post("/teams")
+@router.post("/teams", dependencies=[Depends(require_write_enabled)])
 def create_team(body: TeamCreate):
     try:
         with engine.begin() as conn:
@@ -352,7 +361,7 @@ def create_team(body: TeamCreate):
         raise HTTPException(status_code=500, detail="Không thể tạo team mới.")
 
 
-@router.post("/tournaments")
+@router.post("/tournaments", dependencies=[Depends(require_write_enabled)])
 def create_tournament(body: TournamentCreate):
     try:
         with engine.begin() as conn:
@@ -369,7 +378,7 @@ def create_tournament(body: TournamentCreate):
 
 # ── DELETE ────────────────────────────────────────────────────────────────────
 
-@router.delete("/champions/{champion_id}")
+@router.delete("/champions/{champion_id}", dependencies=[Depends(require_write_enabled)])
 def delete_champion(champion_id: int):
     try:
         with engine.begin() as conn:
@@ -381,7 +390,7 @@ def delete_champion(champion_id: int):
         raise HTTPException(status_code=500, detail="Lỗi khi xóa champion.")
 
 
-@router.delete("/players/{player_id}")
+@router.delete("/players/{player_id}", dependencies=[Depends(require_write_enabled)])
 def delete_player(player_id: int):
     try:
         with engine.begin() as conn:
@@ -393,7 +402,7 @@ def delete_player(player_id: int):
         raise HTTPException(status_code=500, detail="Lỗi khi xóa player.")
 
 
-@router.delete("/teams/{team_id}")
+@router.delete("/teams/{team_id}", dependencies=[Depends(require_write_enabled)])
 def delete_team(team_id: int):
     try:
         with engine.begin() as conn:
@@ -405,7 +414,7 @@ def delete_team(team_id: int):
         raise HTTPException(status_code=500, detail="Lỗi khi xóa team.")
 
 
-@router.delete("/tournaments/{tournament_id}")
+@router.delete("/tournaments/{tournament_id}", dependencies=[Depends(require_write_enabled)])
 def delete_tournament(tournament_id: int):
     try:
         with engine.begin() as conn:

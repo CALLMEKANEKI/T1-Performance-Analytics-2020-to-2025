@@ -1,42 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Upload, Search, ChevronLeft, ChevronRight, Check, X,
-  Edit2, Trash2, Plus, Download, Lock, AlertTriangle
+  Upload, Search, ChevronLeft, ChevronRight, Check, X, AlertTriangle,
+  Edit2, Trash2, Plus, Download, Lock
 } from "lucide-react";
 import clsx from "clsx";
 import { api, BASE_URL, requestRaw } from "../lib/api";
 import Panel from "../components/Panel";
+import FeatureLockedModal from "../components/FeatureLockedModal";
 
 const TABS = ["Import", "Champions", "Players", "Teams", "Tournaments"];
 const PAGE_SIZE = 30;
 // ── LOCK CONFIG ───────────────────────────────────────────────
-const LOCKED = true;
-const LOCK_MSG = "Chức năng này đang bị khoá trong môi trường demo. Liên hệ admin để được cấp quyền.";
+const LOCKED = import.meta.env.VITE_ADMIN_UNLOCKED !== "true";
+const LOCK_MSG = "Chức năng này hiện chưa khả dụng trong phiên bản Demo.";
+
+function formatCellValue(value) {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "boolean") return value ? "Có" : "Không";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "—";
+  if (typeof value === "string") {
+    const normalized = value.trim();
+    if (!normalized || normalized.toLowerCase() === "nan" || normalized.toLowerCase() === "null" || normalized.toLowerCase() === "undefined") return "—";
+    return normalized;
+  }
+  return String(value);
+}
 
 // Note: use `requestRaw` from `lib/api` for raw DELETE/POST endpoints so errors are handled uniformly
-
-// ── Lock Modal ────────────────────────────────────────────────
-function LockedModal({ onClose }) {
-  return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 animate-fade-in">
-      <div className="bg-surface border border-border rounded-xl p-6 w-full max-w-sm shadow-xl">
-        <div className="flex items-center gap-3 mb-3">
-          <div className="w-9 h-9 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center shrink-0">
-            <Lock size={16} className="text-accent" />
-          </div>
-          <h3 className="font-display font-semibold text-text">Chức năng bị khoá</h3>
-        </div>
-        <p className="text-sm text-textMuted leading-relaxed mb-5">{LOCK_MSG}</p>
-        <button
-          onClick={onClose}
-          className="w-full px-4 py-2 text-sm bg-surfaceHover border border-border rounded-lg text-text hover:bg-surface transition-colors"
-        >
-          Đóng
-        </button>
-      </div>
-    </div>
-  );
-}
 
 // ── Inline edit cell ──────────────────────────────────────────
 function EditCell({ value, onSave, onLocked }) {
@@ -54,7 +44,7 @@ function EditCell({ value, onSave, onLocked }) {
 
   if (!editing) return (
     <div className="flex items-center gap-1.5 group cursor-pointer" onClick={start}>
-      <span className="text-sm text-text">{value || "—"}</span>
+      <span className="text-sm text-text">{formatCellValue(value)}</span>
       <Edit2 size={11} className={clsx(
         "opacity-0 group-hover:opacity-100 transition-opacity",
         onLocked ? "text-textMuted/40" : "text-textMuted"
@@ -259,7 +249,7 @@ function ImportTab({ onLocked }) {
           </div>
           <button
             onClick={handleImport}
-            disabled={loading || LOCKED}
+            disabled={loading}
             className="bg-accent hover:bg-accent/80 text-white px-5 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
           >
             {LOCKED ? <span className="flex items-center gap-2"><Lock size={13} /> Bị khoá</span> : "Xác nhận Import"}
@@ -273,6 +263,7 @@ function ImportTab({ onLocked }) {
 // ── Master Table ──────────────────────────────────────────────
 function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFields, nameKey, onLocked }) {
   const [data, setData] = useState([]);
+  const [total, setTotal] = useState(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -280,18 +271,27 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
 
-  const load = (s = search, p = page) => {
+  const load = (s = search, p = page, signal) => {
     setLoading(true);
-    fetchFn({ search: s, page: p, pageSize: PAGE_SIZE })
-      .then((res) => setData(Array.isArray(res) ? res : (res.data ?? [])))
-      .catch((e) => setErrorMsg(e?.message || String(e)))
-      .finally(() => setLoading(false));
+    setErrorMsg(null);
+    fetchFn({ search: s, page: p, pageSize: PAGE_SIZE, signal })
+      .then((res) => {
+        setData(Array.isArray(res) ? res : (res.data ?? []));
+        setTotal(Number.isFinite(res?.total) ? res.total : null);
+      })
+      .catch((e) => { if (e?.name !== "AbortError") setErrorMsg(e?.message || String(e)); })
+      .finally(() => { if (!signal?.aborted) setLoading(false); });
   };
 
-  useEffect(() => { load(); }, [page]);
-  const handleSearch = (val) => { setSearch(val); setPage(1); load(val, 1); };
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => load(search, page, controller.signal), 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [search, page]);
+  const handleSearch = (val) => { setSearch(val); setPage(1); };
 
   const handleUpdate = async (id, field, value) => {
+    if (LOCKED) { onLocked(); return; }
     if (!updateFn) return;
     try {
       const res = await updateFn(id, { [field]: value });
@@ -301,6 +301,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
   };
 
   const handleDelete = async () => {
+    if (LOCKED) { onLocked(); return; }
     if (!deleteTarget || !deleteFn) return;
     try {
       const res = await deleteFn(deleteTarget.id);
@@ -311,6 +312,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
   };
 
   const handleCreate = async (form) => {
+    if (LOCKED) { onLocked(); return; }
     if (!createFn) return;
     try {
       const res = await createFn(form);
@@ -329,11 +331,11 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
           <input
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
-            placeholder="Tìm kiếm..."
+            aria-label="Tìm kiếm dữ liệu" placeholder="Tìm kiếm..."
             className="bg-transparent text-sm text-text placeholder:text-textMuted focus:outline-none flex-1"
           />
         </div>
-        <span className="text-xs text-textMuted flex-1">{data.length} records (trang {page})</span>
+        <span className="text-xs text-textMuted flex-1">{total ?? data.length} records (trang {page})</span>
         {createFn && (
           <button
             onClick={() => LOCKED ? onLocked() : setShowAdd(true)}
@@ -355,11 +357,11 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
           <thead className="bg-surface">
             <tr className="border-b border-border">
               {columns.map((col) => (
-                <th key={col.key} className="text-left text-xs text-textMuted uppercase tracking-wider px-4 py-3 font-medium whitespace-nowrap">
+                <th key={col.key} scope="col" className="text-left text-xs text-textMuted uppercase tracking-wider px-4 py-3 font-medium whitespace-nowrap">
                   {col.label}
                 </th>
               ))}
-              <th className="text-left text-xs text-textMuted uppercase tracking-wider px-4 py-3 font-medium">
+              <th scope="col" className="text-left text-xs text-textMuted uppercase tracking-wider px-4 py-3 font-medium">
                 {LOCKED ? <Lock size={11} className="text-textMuted/40" /> : "Hành động"}
               </th>
             </tr>
@@ -375,6 +377,9 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
                     ))}
                   </tr>
                 ))
+              : data.length === 0 ? (
+                  <tr><td colSpan={columns.length + 1} className="px-4 py-10 text-center text-sm text-textMuted">Không có dữ liệu phù hợp.</td></tr>
+                )
               : data.map((row) => (
                   <tr key={row[idKey]} className="border-b border-border/50 hover:bg-surfaceHover/30 transition-colors">
                     {columns.map((col) => (
@@ -386,7 +391,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
                             onLocked={LOCKED ? onLocked : undefined}
                           />
                         ) : (
-                          <span className="text-text">{row[col.key] ?? "—"}</span>
+                          <span className="text-text">{formatCellValue(row[col.key])}</span>
                         )}
                       </td>
                     ))}
@@ -422,7 +427,7 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
         <span className="text-xs text-textMuted font-mono">Trang {page}</span>
         <button
           onClick={() => setPage((p) => p + 1)}
-          disabled={data.length < PAGE_SIZE}
+          disabled={total !== null ? page * PAGE_SIZE >= total : data.length < PAGE_SIZE}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-textMuted hover:text-text disabled:opacity-30 transition-colors hover:bg-surfaceHover"
         >
           Sau <ChevronRight size={16} />
@@ -430,9 +435,12 @@ function MasterTable({ fetchFn, columns, updateFn, deleteFn, createFn, createFie
       </div>
 
       {errorMsg && (
-        <div className="flex items-center justify-between bg-loss/10 border border-loss/30 rounded-xl px-4 py-3">
+        <div role="alert" className="flex items-center justify-between gap-3 bg-loss/10 border border-loss/30 rounded-xl px-4 py-3">
           <span className="text-sm text-loss">{errorMsg}</span>
-          <button onClick={() => setErrorMsg(null)} className="text-loss hover:opacity-70"><X size={14} /></button>
+          <div className="flex items-center gap-3 shrink-0">
+            <button onClick={() => load()} className="text-xs text-loss underline">Thử lại</button>
+            <button aria-label="Đóng thông báo lỗi" onClick={() => setErrorMsg(null)} className="text-loss hover:opacity-70"><X size={14} /></button>
+          </div>
         </div>
       )}
 
@@ -560,10 +568,13 @@ export default function Admin() {
       )}
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-border">
+      <div role="tablist" aria-label="Admin sections" className="flex gap-1 border-b border-border">
         {TABS.map((tab) => (
           <button
             key={tab}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
             onClick={() => setActiveTab(tab)}
             className={clsx(
               "px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px",
@@ -592,7 +603,7 @@ export default function Admin() {
       </div>
 
       {/* Lock modal */}
-      {showLocked && <LockedModal onClose={() => setShowLocked(false)} />}
+      {showLocked && <FeatureLockedModal onClose={() => setShowLocked(false)} />}
     </div>
   );
 }

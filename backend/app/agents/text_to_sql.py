@@ -1,13 +1,24 @@
+import json
+import re
+from typing import Optional
+
 from sqlalchemy import create_engine, text
 import pandas as pd
-import re
+
 from app.config import AgentConfig
-from typing import Optional
 from app.agents.base import LLMProvider
 from app.agents.providers import (
     ClaudeProvider, OpenAIProvider, GroqProvider,
     OpenRouterProvider, OllamaProvider
 )
+
+
+SYSTEM_PROMPT = (
+    "Bạn là trợ lý phân tích dữ liệu T1. Chỉ trả về JSON intent IRRELEVANT/AMBIGUOUS "
+    "theo yêu cầu hoặc một câu SELECT trong khối ```sql ... ```. "
+    "Không trả lời bằng văn xuôi thay cho query."
+)
+
 
 class TextToSQLAgent:
     def __init__(self, db_url: str, provider: Optional[LLMProvider] = None):
@@ -32,7 +43,35 @@ class TextToSQLAgent:
         sql_match = re.search(r"```(?:sql)?\s*(SELECT.*?)```", response, re.DOTALL | re.IGNORECASE)
         if sql_match:
             return sql_match.group(1).strip()
-        return response.strip()
+        candidate = response.strip()
+        return candidate if re.match(r"(?is)^SELECT\b", candidate) else ""
+
+    def _parse_intent(self, response: str) -> dict | None:
+        """Parse an intent JSON object, including one wrapped in a JSON code fence."""
+        fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", response, re.DOTALL | re.IGNORECASE)
+        candidates = [fenced.group(1)] if fenced else [response.strip()]
+
+        for candidate in candidates:
+            try:
+                result = json.loads(candidate)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(result, dict) and result.get("intent") in {"IRRELEVANT", "AMBIGUOUS"}:
+                return result
+        return None
+
+    @staticmethod
+    def _response(question: str, intent: str, message: str, *, sql: str | None = None,
+                  success: bool = False, data=None, error: str | None = None) -> dict:
+        return {
+            "question": question,
+            "intent": intent,
+            "sql": sql,
+            "success": success,
+            "data": data,
+            "error": error,
+            "answer": message,
+        }
 
     def _validate_sql(self, sql: str) -> tuple[bool, str | None]:
         """Chỉ cho phép một câu SELECT đơn, chặn multi-statement và keyword nguy hiểm.
@@ -106,33 +145,41 @@ class TextToSQLAgent:
         
         # Bước 2: Generate SQL
         try:
-            response = self.provider.generate_sql(prompt)
-            sql = self._extract_sql(response)
+            response = self.provider.generate_sql(prompt, system_prompt=SYSTEM_PROMPT)
         except Exception as e:
-            return {
-                "question": question,
-                "sql": None,
-                "success": False,
-                "error": f"LLM error: {str(e)}",
-                "data": None,
-                "answer": None,
-            }
+            message = "Không thể kết nối dịch vụ AI để xử lý câu hỏi. Vui lòng thử lại."
+            return self._response(
+                question, "ERROR", message, error=f"LLM error: {str(e)}"
+            )
+
+        intent_result = self._parse_intent(response)
+        if intent_result:
+            intent = intent_result["intent"]
+            message = intent_result.get("message") or "Vui lòng diễn đạt lại câu hỏi."
+            return self._response(question, intent, message, error=message)
+
+        sql = self._extract_sql(response)
+        if not sql:
+            message = "Tôi chưa thể hiểu câu hỏi để tạo truy vấn. Hãy nêu rõ thông tin T1 cần tra cứu."
+            return self._response(question, "ERROR", message, error=message)
+
+        valid, _ = self._validate_sql(sql)
+        if not valid:
+            message = "Truy vấn không hợp lệ hoặc không an toàn. Vui lòng diễn đạt lại câu hỏi."
+            return self._response(question, "ERROR", message, sql=sql, error=message)
         
         # Bước 3: Execute SQL
         success, df, error = self._execute_sql(sql)
         if not success:
-            return {
-                "question": question,
-                "sql": sql,
-                "success": False,
-                "error": error,
-                "data": None,
-                "answer": None,
-            }
+            message = "Truy vấn dữ liệu thất bại. Vui lòng thử lại."
+            return self._response(question, "ERROR", message, sql=sql, error=message)
         
         # Bước 4: Format answer
         if df.empty:
-            answer = "Không tìm thấy kết quả phù hợp."
+            answer = (
+                "Không tìm thấy kết quả. Hãy kiểm tra tên player/champion hoặc "
+                "mở rộng điều kiện lọc."
+            )
         elif len(df) == 1 and len(df.columns) == 1:
             answer = str(df.iloc[0, 0])
         else:
@@ -142,11 +189,6 @@ class TextToSQLAgent:
             if total > AgentConfig.RESULT_LIMIT:
                 answer += f"\n\n(Hiển thị {AgentConfig.RESULT_LIMIT}/{total} kết quả)"
         
-        return {
-            "question": question,
-            "sql": sql,
-            "success": True,
-            "data": df,
-            "error": None,
-            "answer": answer,
-        }
+        return self._response(
+            question, "CLEAR", answer, sql=sql, success=True, data=df, error=None
+        )

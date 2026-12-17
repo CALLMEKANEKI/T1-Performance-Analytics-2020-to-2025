@@ -105,11 +105,13 @@ Agent: SELECT c.name, COUNT(*) ... → Azir (42), Xayah (28), Sejuani (27)...
 
 **Providers:** Groq · Claude · OpenAI · OpenRouter · Ollama (local)
 
-**Config qua `.env`:**
+**Cấu hình hiện tại trên Backend redesign (OpenRouter):**
 ```
-AGENT_PROVIDER=groq
-GROQ_MODEL=qwen/qwen3-32b
+OPENROUTER_API_KEY=your_openrouter_api_key
+OPENROUTER_MODEL=your_openrouter_model
 ```
+
+Provider được cố định là `openrouter` trong cấu hình Agent của branch redesign; không cần `AGENT_PROVIDER` hoặc API key của provider khác.
 
 ---
 
@@ -142,6 +144,13 @@ PostgreSQL (Neon serverless)
 ```
 
 ---
+
+## Environment variables (Backend)
+
+- `ADMIN_WRITE_ENABLED=false` (default): khóa toàn bộ thao tác ghi của Admin API, bao gồm import preview/import và CRUD. Chỉ đặt `true` khi chủ động cho phép ghi dữ liệu.
+- `ADMIN_API_KEY`: khóa xác thực Admin API; tiếp tục được áp dụng như hiện tại.
+- `CORS_ORIGINS`: danh sách origin cố định, phân tách bằng dấu phẩy.
+- `CORS_ORIGIN_REGEX`: regex bổ sung cho các origin preview Vercel. Mặc định cho phép các subdomain HTTPS thuộc `t1-performance-analytics*.vercel.app`. Không dùng wildcard origin.
 
 ## Chạy local
 

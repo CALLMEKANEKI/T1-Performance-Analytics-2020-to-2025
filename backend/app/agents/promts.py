@@ -69,8 +69,15 @@ def build_sql_prompt(user_question: str) -> str:
 {user_question}
 
 === YÊU CẦU ===
-Viết một PostgreSQL query duy nhất để trả lời câu hỏi trên dựa vào các QUY TẮC JOIN và LƯU Ý QUAN TRỌNG.
-Chỉ trả về câu lệnh SQL đặt trong khối code ```sql ... ```, tuyệt đối không giải thích hoặc thêm văn bản nào khác.
+Chỉ trả về đúng một trong hai định dạng sau, không thêm văn bản bên ngoài:
+1. Nếu câu hỏi không liên quan T1, LCK hoặc Liên Minh Huyền Thoại, trả JSON:
+   {{"intent":"IRRELEVANT","message":"Câu hỏi nằm ngoài phạm vi dữ liệu T1/LCK/LoL."}}
+2. Nếu thiếu thông tin thiết yếu để truy vấn (ví dụ "player đó" nhưng không có player nào được nhắc trước đó), trả JSON:
+   {{"intent":"AMBIGUOUS","message":"Hãy cho biết tên player hoặc thông tin còn thiếu để tôi tra cứu."}}
+3. Với mọi câu hỏi rõ ràng liên quan dữ liệu T1/LCK/LoL, viết một PostgreSQL SELECT query duy nhất đặt trong khối ```sql ... ```.
+   Nếu không nêu mốc thời gian, mặc định dùng toàn bộ dữ liệu 2020–2025. Không hỏi làm rõ chỉ vì thiếu năm.
+   Nếu hỏi năm không có trong dữ liệu, vẫn tạo query lọc theo năm đó để trả kết quả rỗng.
+   Ví dụ "champion nào được pick nhiều nhất?" là rõ ràng và cần tạo query.
 Sử dụng ALIAS ngắn gọn cho các bảng khi JOIN (ví dụ: gt, gp, g, s, c, etc.)
 Luôn thêm LIMIT 10 nếu không có điều kiện giới hạn cụ thể.
 """

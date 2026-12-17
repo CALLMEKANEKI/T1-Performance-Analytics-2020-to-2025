@@ -1,265 +1,693 @@
-import { useEffect, useState } from "react";
-import { TrendingUp, TrendingDown, Zap, Shield, Swords, Filter } from "lucide-react";
-import clsx from "clsx";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  AlertCircle,
+  Filter,
+  Search,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { api } from "../lib/api";
-import { CHART_COLORS } from "../lib/chartUtils";
+import { CHART_COLORS, TOOLTIP_STYLE } from "../lib/chartUtils";
+import ChampionAvatar from "../components/ChampionAvatar";
 import Panel from "../components/Panel";
 import StatCard from "../components/StatCard";
 
-const TYPE_COLORS = {
-  carry_damage: CHART_COLORS.accent,
-  tank_engage: CHART_COLORS.blue,
-  utility_support: CHART_COLORS.purple,
-  assassin_skirmisher: CHART_COLORS.amber,
-  poke_control: CHART_COLORS.win,
-  unknown: CHART_COLORS.textMuted,
+const TYPE_LABELS = {
+  carry_damage: "Sát thương chủ lực",
+  tank_engage: "Chống chịu / mở giao tranh",
+  utility_support: "Hỗ trợ",
+  assassin_skirmisher: "Sát thủ / giao tranh",
+  poke_control: "Cấu rỉa / kiểm soát",
+  unknown: "Chưa phân loại",
 };
 
-const TYPE_LABELS = {
-  carry_damage: "Carry",
-  tank_engage: "Tank",
-  utility_support: "Support",
-  assassin_skirmisher: "Assassin",
-  poke_control: "Poke",
-  unknown: "Unknown",
-};
+function finiteNumber(value) {
+  if (value === null || value === undefined || (typeof value === "string" && !value.trim())) {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatLift(value) {
+  const parsed = finiteNumber(value);
+  return parsed === null ? "—" : `${parsed.toFixed(2)}×`;
+}
+
+function formatPercent(value) {
+  const parsed = finiteNumber(value);
+  return parsed === null ? "—" : `${(parsed * 100).toFixed(1)}%`;
+}
+
+function deriveBaseline(rows) {
+  const pair = rows.find((row) => {
+    const wr = finiteNumber(row?.synergy_wr);
+    const lift = finiteNumber(row?.lift);
+    return wr !== null && lift !== null && lift > 0;
+  });
+  if (!pair) return null;
+  const baseline = finiteNumber(pair.synergy_wr) / finiteNumber(pair.lift);
+  return Number.isFinite(baseline) ? baseline : null;
+}
+
+function championImage(champion) {
+  const url = champion?.image_url;
+  return typeof url === "string" && url.trim() && url !== "NaN" ? url : undefined;
+}
 
 function TypeBadge({ type }) {
-  const color = TYPE_COLORS[type] ?? TYPE_COLORS.unknown;
-  const label = TYPE_LABELS[type] ?? type;
+  const normalized = type || "unknown";
+  const label = TYPE_LABELS[normalized] || normalized.replace(/_/g, " ");
   return (
-    <span
-      className="text-[10px] px-1.5 py-0.5 rounded-full font-medium"
-      style={{
-        color,
-        backgroundColor: `color-mix(in srgb, ${color} 10%, transparent)`,
-        border: `1px solid color-mix(in srgb, ${color} 19%, transparent)`,
-      }}
-    >
+    <span className="inline-flex max-w-full items-center rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-textMuted">
       {label}
     </span>
   );
 }
 
-function LiftBar({ lift }) {
-  const pct = Math.min(Math.abs((lift - 1) * 100), 30);
-  const positive = lift >= 1.0;
-  return (
-    <div className="flex items-center gap-2">
-      <div className="w-16 h-1.5 bg-bg rounded-full overflow-hidden">
-        <div
-          className={clsx("h-full rounded-full transition-all duration-500", positive ? "bg-win" : "bg-loss")}
-          style={{ width: `${(pct / 30) * 100}%` }}
-        />
-      </div>
-      <span className={clsx("font-mono text-xs font-medium", positive ? "text-win" : "text-loss")}>
-        {positive ? "+" : ""}{((lift - 1) * 100).toFixed(1)}%
-      </span>
-    </div>
-  );
-}
+function PairRow({ pair, rank, championByName }) {
+  const games = finiteNumber(pair.co_games);
+  const wins = finiteNumber(pair.co_wins);
+  const losses = games !== null && wins !== null ? Math.max(0, games - wins) : null;
+  const rawWinRate = games !== null && games > 0 && wins !== null ? wins / games : null;
+  const championA = championByName.get(String(pair.champion_a).toLowerCase());
+  const championB = championByName.get(String(pair.champion_b).toLowerCase());
 
-function PairRow({ pair, rank }) {
-  const positive = pair.lift >= 1.0;
   return (
-    <tr className="border-b border-border/50 last:border-0 hover:bg-surfaceHover/30 transition-colors group">
-      <td className="py-3 pl-4 pr-2">
-        <span className="text-xs font-mono text-textMuted">{rank}</span>
-      </td>
-      <td className="py-3 pr-3">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm font-medium text-text">{pair.champion_a}</span>
-            <TypeBadge type={pair.type_a} />
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm text-textMuted">{pair.champion_b}</span>
-            <TypeBadge type={pair.type_b} />
-          </div>
+    <tr className="border-b border-border/50 last:border-0 transition-colors hover:bg-surfaceHover/30">
+      <td className="w-10 py-3 pl-3 pr-2 font-mono text-xs text-textMuted">{rank}</td>
+      <td className="min-w-[220px] py-3 pr-3">
+        <div className="flex items-center gap-2">
+          <ChampionAvatar
+            imageUrl={championImage(championA)}
+            championName={pair.champion_a}
+            size={30}
+            className="rounded-md"
+          />
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="text-sm font-medium text-text">{pair.champion_a}</span>
+              <TypeBadge type={pair.type_a} />
+            </span>
+            <span className="my-1 block h-px w-5 bg-border" aria-hidden="true" />
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="text-sm font-medium text-text">{pair.champion_b}</span>
+              <TypeBadge type={pair.type_b} />
+            </span>
+          </span>
+          <ChampionAvatar
+            imageUrl={championImage(championB)}
+            championName={pair.champion_b}
+            size={30}
+            className="rounded-md"
+          />
+        </div>
+        <div className="mt-2 text-[10px] text-textMuted">
+          {pair.type_a === pair.type_b ? "Cùng loại" : "Khác loại"}
         </div>
       </td>
-      <td className="py-3 pr-3">
-        <span className="text-xs font-mono text-textMuted">{pair.co_games} games</span>
+      <td className="whitespace-nowrap py-3 pr-3 font-mono text-xs text-textMuted">
+        {games === null ? "—" : games}
+        {games !== null && games < 10 && (
+          <span className="ml-2 inline-flex rounded-full border border-border px-2 py-0.5 font-sans text-[10px] text-textMuted">
+            Ít mẫu
+          </span>
+        )}
       </td>
-      <td className="py-3 pr-3">
-        <span className={clsx(
-          "text-xs font-mono px-2 py-0.5 rounded-full",
-          pair.synergy_wr >= 0.65 ? "bg-win/10 text-win" : pair.synergy_wr <= 0.45 ? "bg-loss/10 text-loss" : "text-textMuted"
-        )}>
-          {(pair.synergy_wr * 100).toFixed(0)}%
+      <td className="whitespace-nowrap py-3 pr-3">
+        <span className="block font-mono text-sm text-text">{formatPercent(rawWinRate)}</span>
+        <span className="text-[10px] text-textMuted">
+          {wins === null || losses === null ? "W–L —" : `${wins}W–${losses}L`}
         </span>
       </td>
-      <td className="py-3 pr-4">
-        <LiftBar lift={pair.lift} />
+      <td className="whitespace-nowrap py-3 pr-4">
+        <span
+          className="font-mono text-sm font-semibold text-text"
+          title={`Win rate đã smoothing: ${formatPercent(pair.synergy_wr)}`}
+        >
+          {formatLift(pair.lift)}
+        </span>
       </td>
     </tr>
   );
 }
 
+function PairTable({ rows, championByName, emptyText }) {
+  if (!rows.length) {
+    return <p role="status" className="py-8 text-center text-sm text-textMuted">{emptyText}</p>;
+  }
+
+  return (
+    <div className="max-h-[36rem] overflow-auto">
+      <table className="w-full min-w-[660px] text-left">
+        <thead className="sticky top-0 z-10 bg-surface">
+          <tr className="border-b border-border">
+            {["#", "Champion pair", "Games", "Win rate thô", "Lift"].map((heading) => (
+              <th key={heading} scope="col" className="pb-3 pt-1 pr-3 text-xs font-medium uppercase tracking-wide text-textMuted">
+                {heading}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((pair, index) => (
+            <PairRow
+              key={`${pair.champion_a}-${pair.champion_b}-${pair.year ?? "all"}`}
+              pair={pair}
+              rank={index + 1}
+              championByName={championByName}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function PartnerTooltip({ active, payload }) {
+  if (!active || !payload?.length) return null;
+  const item = payload[0]?.payload;
+  if (!item) return null;
+  return (
+    <div className="rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-lg">
+      <div className="mb-1 font-medium text-text">{item.partner}</div>
+      <div className="text-textMuted">Lift: {formatLift(item.lift)}</div>
+      <div className="text-textMuted">Games: {item.co_games}</div>
+    </div>
+  );
+}
+
+function RetryNotice({ message, onRetry }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-loss/30 bg-loss/10 px-3 py-2 text-sm text-loss">
+      <span>{message}</span>
+      <button type="button" onClick={onRetry} className="rounded-md border border-loss/40 px-3 py-1.5 font-medium hover:bg-loss/10">
+        Thử lại
+      </button>
+    </div>
+  );
+}
+
 export default function Synergy() {
-  const [topPairs, setTopPairs] = useState([]);
+  const [synergyPairs, setSynergyPairs] = useState([]);
   const [antiPairs, setAntiPairs] = useState([]);
+  const [filterPairs, setFilterPairs] = useState([]);
   const [year, setYear] = useState("");
   const [minGames, setMinGames] = useState(5);
+  const [championInput, setChampionInput] = useState("");
+  const [debouncedChampion, setDebouncedChampion] = useState("");
+  const [filterRevision, setFilterRevision] = useState(0);
+  const [champions, setChampions] = useState([]);
+  const [championsError, setChampionsError] = useState("");
+  const [championsRetry, setChampionsRetry] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("synergy");
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const debounceTimerRef = useRef(null);
+  const initialSearchEffectRef = useRef(true);
+  const skipNextDebounceRef = useRef(false);
+  const debouncedChampionRef = useRef("");
+  const dataRequestPendingRef = useRef(false);
 
   useEffect(() => {
-    setLoading(true);
-    Promise.all([
-      api.synergyTopPairs(20, "synergy", minGames, year || null),
-      api.synergyTopPairs(20, "anti", minGames, year || null),
-    ])
-      .then(([top, anti]) => {
-        setTopPairs(top);
-        setAntiPairs(anti);
-      })
-      .finally(() => setLoading(false));
-  }, [year, minGames]);
+    if (initialSearchEffectRef.current) {
+      initialSearchEffectRef.current = false;
+      return undefined;
+    }
+    if (skipNextDebounceRef.current) {
+      skipNextDebounceRef.current = false;
+      return undefined;
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      const next = championInput.trim();
+      if (next.toLowerCase() === debouncedChampionRef.current.toLowerCase()) {
+        setLoading(dataRequestPendingRef.current);
+        return;
+      }
+      debouncedChampionRef.current = next;
+      setDebouncedChampion(championInput.trim());
+      setFilterRevision((value) => value + 1);
+    }, 300);
+    return () => window.clearTimeout(debounceTimerRef.current);
+  }, [championInput]);
 
-  const displayed = activeTab === "synergy" ? topPairs : antiPairs;
+  useEffect(() => {
+    const controller = new AbortController();
+    setChampionsError("");
+    api.champions()
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setChampions(Array.isArray(data) ? data : []);
+        }
+      })
+      .catch((requestError) => {
+        if (!controller.signal.aborted) {
+          setChampions([]);
+          setChampionsError(requestError?.message || "Không tải được danh sách champion.");
+        }
+      });
+    return () => controller.abort();
+  }, [championsRetry]);
+
+  useEffect(() => {
+    if (championInput.trim() !== debouncedChampion) return undefined;
+    const controller = new AbortController();
+    dataRequestPendingRef.current = true;
+    const filtered = Boolean(year || debouncedChampion);
+    setLoading(true);
+    setError("");
+    setSynergyPairs([]);
+    setAntiPairs([]);
+    setFilterPairs([]);
+
+    const requests = filtered
+      ? [
+          api.synergy({
+            year: year ? Number(year) : undefined,
+            minGames,
+            champion: debouncedChampion || undefined,
+          }, { signal: controller.signal }),
+        ]
+      : [
+          api.synergyTopPairs({ limit: 100, mode: "synergy", minGames }, { signal: controller.signal }),
+          api.synergyTopPairs({ limit: 100, mode: "anti", minGames }, { signal: controller.signal }),
+        ];
+
+    Promise.allSettled(requests).then((results) => {
+      if (controller.signal.aborted) return;
+      if (filtered) {
+        const [result] = results;
+        if (result.status === "rejected") {
+          setError(result.reason?.message || "Không tải được dữ liệu synergy.");
+          return;
+        }
+        const rows = Array.isArray(result.value) ? result.value : [];
+        setFilterPairs(rows);
+        setSynergyPairs(rows);
+        if (rows.length < 100) {
+          setAntiPairs([...rows].sort((a, b) => (finiteNumber(a.lift) ?? Infinity) - (finiteNumber(b.lift) ?? Infinity)));
+        }
+        return;
+      }
+
+      const [topResult, antiResult] = results;
+      const failures = [];
+      if (topResult.status === "fulfilled") {
+        setSynergyPairs(Array.isArray(topResult.value) ? topResult.value : []);
+      } else {
+        failures.push(topResult.reason?.message || "Không tải được Top Synergy.");
+      }
+      if (antiResult.status === "fulfilled") {
+        setAntiPairs(Array.isArray(antiResult.value) ? antiResult.value : []);
+      } else {
+        failures.push(antiResult.reason?.message || "Không tải được Top Anti Synergy.");
+      }
+      if (failures.length) setError(failures.join(" "));
+    }).finally(() => {
+      if (!controller.signal.aborted) {
+        dataRequestPendingRef.current = false;
+        setLoading(false);
+      }
+    });
+
+    return () => {
+      controller.abort();
+      dataRequestPendingRef.current = false;
+    };
+  }, [year, minGames, championInput, debouncedChampion, filterRevision, retry]);
+
+  const championByName = useMemo(() => {
+    const map = new Map();
+    champions.forEach((champion) => map.set(String(champion.name ?? "").toLowerCase(), champion));
+    return map;
+  }, [champions]);
+
+  const suggestions = useMemo(() => {
+    const query = championInput.trim().toLowerCase();
+    if (!query) return [];
+    return champions
+      .filter((champion) => String(champion.name ?? "").toLowerCase().includes(query))
+      .slice(0, 8);
+  }, [champions, championInput]);
+
+  const baseline = deriveBaseline(
+    filterPairs.length ? filterPairs : synergyPairs.length ? synergyPairs : antiPairs
+  );
+  const antiIncomplete = Boolean(year || debouncedChampion) && filterPairs.length >= 100;
+  const visibleCount = synergyPairs.length + (antiIncomplete ? 0 : antiPairs.length);
+  const topPair = synergyPairs[0];
+  const partnerRows = useMemo(() => {
+    if (!debouncedChampion) return [];
+    return filterPairs
+      .filter((pair) =>
+        String(pair.champion_a).toLowerCase() === debouncedChampion.toLowerCase()
+        || String(pair.champion_b).toLowerCase() === debouncedChampion.toLowerCase()
+      )
+      .map((pair) => ({
+        partner: String(pair.champion_a).toLowerCase() === debouncedChampion.toLowerCase()
+          ? pair.champion_b
+          : pair.champion_a,
+        co_games: finiteNumber(pair.co_games) ?? 0,
+        lift: finiteNumber(pair.lift),
+      }))
+      .filter((pair) => pair.lift !== null)
+      .sort((a, b) => b.co_games - a.co_games)
+      .slice(0, 10)
+      .map((pair) => ({ ...pair, partnerLabel: `${pair.partner} · ${pair.co_games} games` }));
+  }, [debouncedChampion, filterPairs]);
+
+  function retryData() {
+    setRetry((value) => value + 1);
+  }
+
+  function chooseChampion(name) {
+    window.clearTimeout(debounceTimerRef.current);
+    setChampionInput(name);
+    setSuggestionsOpen(false);
+    if (name.trim().toLowerCase() === debouncedChampionRef.current.toLowerCase()) {
+      if (name !== championInput) skipNextDebounceRef.current = true;
+      setLoading(dataRequestPendingRef.current);
+      return;
+    }
+    if (name !== championInput) skipNextDebounceRef.current = true;
+    debouncedChampionRef.current = name.trim();
+    setDebouncedChampion(name.trim());
+    setFilterRevision((value) => value + 1);
+    setLoading(true);
+    setError("");
+  }
+
+  function clearChampion() {
+    window.clearTimeout(debounceTimerRef.current);
+    if (!debouncedChampionRef.current) {
+      if (championInput) skipNextDebounceRef.current = true;
+      setChampionInput("");
+      setSuggestionsOpen(false);
+      setLoading(dataRequestPendingRef.current);
+      return;
+    }
+    if (championInput) skipNextDebounceRef.current = true;
+    debouncedChampionRef.current = "";
+    setChampionInput("");
+    setDebouncedChampion("");
+    setFilterRevision((value) => value + 1);
+    setLoading(true);
+    setError("");
+    setSuggestionsOpen(false);
+  }
 
   return (
     <div className="space-y-6">
-      <div className="animate-fade-in">
-        <h1 className="font-display font-bold text-2xl text-text tracking-tight">Champion Synergy Network</h1>
-        <p className="text-textMuted text-sm mt-1">
-          Lift-based scoring · Bayesian smoothed win rate · 527 unique pairs từ 903 games T1.
+      <header className="animate-fade-in">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-text">Champion Synergy Network</h1>
+        <p className="mt-1 text-sm text-textMuted">
+          Lift so sánh win rate cặp đã smoothing với win rate trung bình của T1.
         </p>
+      </header>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard
+          label="Baseline"
+          value={loading ? "—" : formatPercent(baseline)}
+          sublabel="Win rate trung bình của T1 trên toàn dataset"
+        />
+        <article className="group relative overflow-hidden rounded-xl border border-border bg-surface px-5 py-4">
+          <div className="mb-2 text-xs font-medium uppercase tracking-widest text-textMuted">Top synergy pair</div>
+          <div className="font-display text-3xl font-bold tabular-nums text-accent">
+            {loading ? "—" : topPair ? formatLift(topPair.lift) : "—"}
+          </div>
+          <div className="mt-1 text-xs text-textMuted">
+            {!loading && topPair
+              ? `${topPair.champion_a} + ${topPair.champion_b} · ${finiteNumber(topPair.co_games) ?? "—"} games`
+              : loading ? "Đang tải…" : "Chưa có dữ liệu"}
+          </div>
+        </article>
+        <StatCard
+          label="Cặp đang hiển thị"
+          value={loading ? "—" : String(visibleCount)}
+          sublabel="Tổng số hàng trong hai bảng"
+        />
       </div>
 
-      {/* KPI */}
-      <div className="grid grid-cols-3 gap-4 stagger-children">
-        <StatCard label="Unique pairs" value="527" sublabel="Sau filter ≥5 games" />
-        <StatCard
-          label="Top synergy"
-          value={topPairs[0] ? `${((topPairs[0].lift - 1) * 100).toFixed(0)}%` : "—"}
-          sublabel={topPairs[0] ? `${topPairs[0].champion_a} + ${topPairs[0].champion_b}` : "Loading..."}
-          accent
-        />
-        <StatCard
-          label="Global T1 baseline"
-          value="64.5%"
-          sublabel="Win rate tổng, dùng làm baseline lift"
-        />
-      </div>
-
-      {/* Giải thích */}
-      <Panel variant="glass" title="Về Synergy Score">
-        <div className="grid grid-cols-3 gap-6 text-xs text-textMuted leading-relaxed">
-          <div>
-            <div className="flex items-center gap-1.5 mb-1.5">
-              <Zap size={13} className="text-accent" />
-              <span className="font-medium text-text">Lift Score</span>
-            </div>
-            <p>Lift = synergy_wr / global_baseline_wr (64.5%). Lift &gt; 1.0 có nghĩa combo này thắng cao hơn mức trung bình T1.</p>
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5 mb-1.5">
-              <Shield size={13} className="text-win" />
-              <span className="font-medium text-text">Bayesian Smoothing</span>
-            </div>
-            <p>Win rate được smooth về 50% khi ít data (α=3), tránh noise từ combo chỉ xuất hiện 1-2 lần.</p>
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5 mb-1.5">
-              <Swords size={13} className="text-textMuted" />
-              <span className="font-medium text-text">Cross-lane Synergy</span>
-            </div>
-            <p>is_cross_lane = True khi 2 champion thuộc khác type — thể hiện synergy giữa các role thay vì cùng role.</p>
-          </div>
-        </div>
+      <Panel title="Cách đọc" variant="glass">
+        <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-textMuted">
+          <li>Lift &gt; 1: win rate cặp đã smoothing cao hơn mức trung bình T1; lift &lt; 1: thấp hơn.</li>
+          <li>Win rate cặp dùng Bayesian smoothing với α=3, kéo kết quả về 50%; cột Win rate thô hiển thị co-wins / co-games.</li>
+          <li>Chỉ tính các trận T1 pick cả hai champion và thỏa minimum games.</li>
+          <li>Chưa có kiểm định ý nghĩa thống kê; kết quả không tách riêng sức mạnh champion, phong độ người chơi, patch hoặc đối thủ.</li>
+          <li>Các cặp đứng đầu có thể chỉ có ít trận nên kết quả có thể do may mắn.</li>
+        </ul>
       </Panel>
 
-      {/* Filter + Tab */}
-      <div className="flex items-center justify-between">
-        <div className="flex gap-1 border-b border-border">
-          {[
-            { id: "synergy", label: "Top Synergy", icon: TrendingUp, color: "text-win" },
-            { id: "anti", label: "Anti Synergy", icon: TrendingDown, color: "text-loss" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={clsx(
-                "flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px",
-                activeTab === tab.id
-                  ? tab.id === "synergy" ? "border-win text-win" : "border-loss text-loss"
-                  : "border-transparent text-textMuted hover:text-text"
-              )}
+      <Panel title="Bộ lọc" subtitle="Mỗi lần đổi bộ lọc sẽ tải lại đúng nguồn dữ liệu tương ứng.">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <label className="block text-xs font-medium text-textMuted">
+            Năm
+            <select
+              value={year}
+              onChange={(event) => {
+                setLoading(true);
+                setYear(event.target.value);
+              }}
+              className="mt-1.5 block w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
             >
-              <tab.icon size={14} />
-              {tab.label}
-            </button>
-          ))}
-        </div>
+              <option value="">Toàn thời gian</option>
+              {[2020, 2021, 2022, 2023, 2024, 2025].map((option) => (
+                <option key={option} value={option}>{option}</option>
+              ))}
+            </select>
+          </label>
 
-        <div className="flex items-center gap-2 text-xs text-textMuted">
-          <Filter size={12} />
-          <span>Min games:</span>
-          <select
-            value={minGames}
-            onChange={(e) => setMinGames(Number(e.target.value))}
-            className="bg-surface border border-border rounded-lg px-2 py-1 text-xs text-text focus:outline-none focus:border-accent"
-          >
-            {[5, 8, 10, 15, 20].map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
+          <label className="block text-xs font-medium text-textMuted">
+            Minimum games
+            <span className="mt-1.5 flex items-center gap-2 rounded-lg border border-border bg-bg px-3">
+              <Filter size={14} aria-hidden="true" />
+              <select
+                value={minGames}
+                onChange={(event) => {
+                setLoading(true);
+                setMinGames(Number(event.target.value));
+                }}
+                className="w-full bg-transparent py-2 text-sm text-text focus:outline-none"
+              >
+                {[5, 8, 10, 15, 20].map((value) => (
+                  <option key={value} value={value}>{value} trận</option>
+                ))}
+              </select>
+            </span>
+          </label>
+
+          <div className="relative">
+            <label htmlFor="synergy-champion-search" className="block text-xs font-medium text-textMuted">
+              Tìm champion
+            </label>
+            <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-border bg-bg px-3 focus-within:border-accent">
+              <Search size={14} aria-hidden="true" className="shrink-0 text-textMuted" />
+              <input
+                id="synergy-champion-search"
+                type="text"
+                value={championInput}
+                onChange={(event) => {
+                  setChampionInput(event.target.value);
+                  setLoading(true);
+                  setError("");
+                  setSuggestionsOpen(true);
+                }}
+                onFocus={() => setSuggestionsOpen(true)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    window.clearTimeout(debounceTimerRef.current);
+                    const next = championInput.trim();
+                    setSuggestionsOpen(false);
+                    if (next.toLowerCase() === debouncedChampionRef.current.toLowerCase()) return;
+                    debouncedChampionRef.current = next;
+                    setDebouncedChampion(next);
+                    setFilterRevision((value) => value + 1);
+                    setLoading(true);
+                    setError("");
+                    setSuggestionsOpen(false);
+                  }
+                  if (event.key === "Escape") setSuggestionsOpen(false);
+                }}
+                autoComplete="off"
+                aria-autocomplete="list"
+                aria-controls="synergy-champion-suggestions"
+                aria-expanded={suggestionsOpen && suggestions.length > 0}
+                placeholder="Ví dụ: Azir"
+                className="min-w-0 flex-1 bg-transparent py-2 text-sm text-text placeholder:text-textMuted focus:outline-none"
+              />
+              {championInput && (
+                <button type="button" onClick={clearChampion} aria-label="Xóa tìm kiếm champion" className="text-textMuted hover:text-text">
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+            {suggestionsOpen && championInput.trim() && (
+              <div
+                id="synergy-champion-suggestions"
+                role="listbox"
+                className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-xl"
+              >
+                {championsError ? (
+                  <div className="p-2 text-xs text-textMuted">
+                    {championsError}
+                    <button type="button" onClick={() => setChampionsRetry((value) => value + 1)} className="ml-2 text-accent underline">
+                      Thử lại
+                    </button>
+                  </div>
+                ) : suggestions.length ? suggestions.map((champion) => (
+                  <button
+                    key={champion.champion_id}
+                    type="button"
+                    role="option"
+                    aria-selected={debouncedChampion.toLowerCase() === String(champion.name).toLowerCase()}
+                    onClick={() => chooseChampion(champion.name)}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-text hover:bg-surfaceHover"
+                  >
+                    <ChampionAvatar imageUrl={championImage(champion)} championName={champion.name} size={24} className="rounded-md" />
+                    {champion.name}
+                  </button>
+                )) : (
+                  <p className="p-2 text-xs text-textMuted">Không tìm thấy champion phù hợp.</p>
+                )}
+              </div>
+            )}
+          </div>
         </div>
+        {championsError && !suggestionsOpen && (
+          <p role="status" className="mt-3 text-xs text-textMuted">
+            {championsError}
+            <button type="button" onClick={() => setChampionsRetry((value) => value + 1)} className="ml-2 text-accent underline">
+              Thử lại
+            </button>
+          </p>
+        )}
+        {loading && (
+          <div role="status" className="mt-3 flex items-center gap-2 text-xs text-textMuted">
+            <span className="skeleton h-3 w-24 rounded" />
+            Đang cập nhật bộ lọc…
+          </div>
+        )}
+        {error && <div className="mt-4"><RetryNotice message={error} onRetry={retryData} /></div>}
+      </Panel>
+
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
+        <Panel
+          title="Top Synergy"
+          subtitle="Sắp xếp theo lift giảm dần."
+          loading={loading}
+        >
+          {error ? (
+            <RetryNotice message={error} onRetry={retryData} />
+          ) : (
+            <PairTable rows={synergyPairs} championByName={championByName} emptyText="Không có cặp phù hợp với bộ lọc hiện tại." />
+          )}
+        </Panel>
+
+        <Panel
+          title="Top Anti Synergy"
+          subtitle="Sắp xếp theo lift tăng dần; không suy luận quan hệ nhân quả."
+          loading={loading}
+        >
+          {error ? (
+            <RetryNotice message={error} onRetry={retryData} />
+          ) : antiIncomplete ? (
+            <div role="status" className="space-y-3 rounded-lg border border-amber/30 bg-amber/10 p-4 text-sm text-text">
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-amber" />
+                <p>Chỉ hiển thị 100 cặp có lift cao nhất; không thể xác định đầy đủ Anti Synergy từ tập dữ liệu này.</p>
+              </div>
+              <p className="text-xs text-textMuted">Hãy thu hẹp bộ lọc năm hoặc champion để có thể xác định thứ tự lift thấp nhất.</p>
+            </div>
+          ) : (
+            <PairTable rows={antiPairs} championByName={championByName} emptyText="Không có cặp phù hợp với bộ lọc hiện tại." />
+          )}
+        </Panel>
       </div>
 
-      {/* Table */}
-      <Panel loading={loading}>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-border">
-                {["#", "Champion Pair", "Games", "Win Rate", "Lift"].map((h) => (
-                  <th key={h} className={clsx(
-                    "text-left text-xs text-textMuted uppercase tracking-widest pb-3 font-medium",
-                    h === "#" ? "pl-4 pr-2 w-8" : "pr-3"
-                  )}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {displayed.map((pair, i) => (
-                <PairRow
-                  key={`${pair.champion_a}-${pair.champion_b}`}
-                  pair={pair}
-                  rank={i + 1}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-
-      {/* Type distribution insight */}
-      <Panel title="Champion type breakdown" subtitle="Phân phối type trong top synergy pairs">
-        <div className="flex flex-wrap gap-2">
-          {Object.entries(TYPE_COLORS).filter(([k]) => k !== "unknown").map(([type, color]) => {
-            const count = topPairs.filter(
-              (p) => p.type_a === type || p.type_b === type
-            ).length;
-            if (count === 0) return null;
-            return (
-              <div
-                key={type}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl border"
-                style={{
-                  borderColor: `color-mix(in srgb, ${color} 19%, transparent)`,
-                  backgroundColor: `color-mix(in srgb, ${color} 10%, transparent)`,
-                }}
-              >
-                <span className="text-xs font-medium" style={{ color }}>{TYPE_LABELS[type]}</span>
-                <span className="text-xs font-mono text-textMuted">{count}</span>
+      {debouncedChampion && (
+        <Panel
+          title={`Đối tác của ${debouncedChampion}`}
+          subtitle="Tối đa 10 cặp được xếp theo số games giảm dần; thanh biểu thị lift."
+          loading={loading}
+        >
+          {error ? (
+            <RetryNotice message={error} onRetry={retryData} />
+          ) : partnerRows.length === 0 ? (
+            <p role="status" className="py-8 text-center text-sm text-textMuted">
+              Không có cặp phù hợp. Có thể do năm hoặc minimum games đang chọn.
+            </p>
+          ) : (
+            <div className="min-w-0">
+              {filterPairs.length >= 100 && (
+                <p role="status" className="mb-3 text-xs text-amber">
+                  Danh sách API bị giới hạn 100 cặp theo lift; thứ tự số games của đối tác chỉ áp dụng trong dữ liệu đã nhận.
+                </p>
+              )}
+              <div role="img" aria-label={`Lift của tối đa 10 đối tác của ${debouncedChampion}, sắp xếp theo số games`}>
+                <ResponsiveContainer width="100%" height={Math.max(260, partnerRows.length * 38)}>
+                  <BarChart
+                    data={partnerRows}
+                    layout="vertical"
+                    margin={{ top: 8, right: 12, bottom: 8, left: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.border} horizontal={false} />
+                    <XAxis
+                      type="number"
+                      tick={{ fontSize: 10, fill: CHART_COLORS.textMuted }}
+                      axisLine={{ stroke: CHART_COLORS.border }}
+                      tickLine={false}
+                      tickFormatter={(value) => `${Number(value).toFixed(1)}×`}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="partnerLabel"
+                      width={145}
+                      tick={{ fontSize: 10, fill: CHART_COLORS.text }}
+                      axisLine={{ stroke: CHART_COLORS.border }}
+                      tickLine={false}
+                    />
+                    <ReferenceLine x={1} stroke={CHART_COLORS.textMuted} strokeDasharray="4 4" label={{ value: "1.0×", fill: CHART_COLORS.textMuted, fontSize: 10, position: "insideTop" }} />
+                    <Tooltip
+                      {...TOOLTIP_STYLE}
+                      content={<PartnerTooltip />}
+                    />
+                    <Bar dataKey="lift" name="Lift" radius={[0, 4, 4, 0]}>
+                      {partnerRows.map((row) => (
+                        <Cell
+                          key={row.partner}
+                          fill={row.lift >= 1 ? CHART_COLORS.partnerHigh : CHART_COLORS.partnerLow}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
-            );
-          })}
-        </div>
-      </Panel>
+              <p className="mt-2 text-xs text-textMuted">
+                Nhãn ghi số games; lift ≥ 1.0× dùng tím, lift &lt; 1.0× dùng xám.
+              </p>
+            </div>
+          )}
+        </Panel>
+      )}
+
+      <p className="text-xs text-textMuted">
+        Baseline = win rate trung bình của T1 trên toàn dataset. Loại champion được phân loại thủ công và có thể chưa chính xác.
+      </p>
     </div>
   );
 }
