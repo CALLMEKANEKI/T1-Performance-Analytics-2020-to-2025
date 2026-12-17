@@ -105,11 +105,13 @@ Agent: SELECT c.name, COUNT(*) ... → Azir (42), Xayah (28), Sejuani (27)...
 
 **Providers:** Groq · Claude · OpenAI · OpenRouter · Ollama (local)
 
-**Config qua `.env`:**
+**Cấu hình hiện tại trên Backend redesign (OpenRouter):**
 ```
-AGENT_PROVIDER=groq
-GROQ_MODEL=qwen/qwen3-32b
+OPENROUTER_API_KEY=your_openrouter_api_key
+OPENROUTER_MODEL=your_openrouter_model
 ```
+
+Provider được cố định là `openrouter` trong cấu hình Agent của branch redesign; không cần `AGENT_PROVIDER` hoặc API key của provider khác.
 
 ---
 
