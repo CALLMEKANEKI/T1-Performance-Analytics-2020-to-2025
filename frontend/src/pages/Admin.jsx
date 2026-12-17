@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Upload, Search, ChevronLeft, ChevronRight, Check, X,
+  Upload, Search, ChevronLeft, ChevronRight, Check, X, AlertTriangle,
   Edit2, Trash2, Plus, Download, Lock
 } from "lucide-react";
 import clsx from "clsx";
