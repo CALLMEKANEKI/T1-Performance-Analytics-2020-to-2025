@@ -106,9 +106,9 @@ class AppConfig:
 
 
 class AgentConfig(AppConfig):
-    # Agent provider is intentionally fixed to OpenRouter for the redesign environment.
-    # The deployment only needs OPENROUTER_API_KEY and OPENROUTER_MODEL.
-    PROVIDER: str = "openrouter"
+    # Select provider per Render environment:
+    # Production can remain on Groq while the redesign Preview uses OpenRouter.
+    PROVIDER: str = _env_value("AGENT_PROVIDER", "groq").lower()
     AGENT_ENABLED: bool = _env_bool("AGENT_ENABLED", "true")
     RATE_LIMIT_PER_MINUTE: int = int(_env_value("AGENT_RATE_LIMIT", "10"))
     REQUEST_TIMEOUT: int = int(_env_value("AGENT_REQUEST_TIMEOUT", "60"))
