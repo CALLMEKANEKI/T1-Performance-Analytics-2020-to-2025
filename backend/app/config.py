@@ -106,8 +106,9 @@ class AppConfig:
 
 
 class AgentConfig(AppConfig):
-    # Provider chính: 'claude', 'openai', 'groq', 'openrouter', 'ollama'
-    PROVIDER: str = _env_value("AGENT_PROVIDER").lower()
+    # Agent provider is intentionally fixed to OpenRouter for the redesign environment.
+    # The deployment only needs OPENROUTER_API_KEY and OPENROUTER_MODEL.
+    PROVIDER: str = "openrouter"
     AGENT_ENABLED: bool = _env_bool("AGENT_ENABLED", "true")
     RATE_LIMIT_PER_MINUTE: int = int(_env_value("AGENT_RATE_LIMIT", "10"))
     REQUEST_TIMEOUT: int = int(_env_value("AGENT_REQUEST_TIMEOUT", "60"))
