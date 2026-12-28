@@ -1,234 +1,135 @@
 # T1 Performance Analytics (2020–2025)
 
-ML-powered analytics platform phân tích 903 trận đấu của T1 (League of Legends, LCK) từ 2020 đến 2025 — kết hợp 4 ML models, Text-to-SQL agent, và dashboard tương tác đầy đủ.
+Dashboard full-stack phân tích 903 trận LCK của T1: ETL → 4 mô hình ML → FastAPI → React, kèm agent Text-to-SQL hỏi đáp bằng ngôn ngữ tự nhiên.
 
-🔗 **Live Demo:** [t1-performance-analytics-2020-to-20.vercel.app](https://t1-performance-analytics-2020-to-20.vercel.app)
-
----
-
-## Tổng quan
-
-Dự án này không chỉ build model mà tập trung vào **việc đặt đúng câu hỏi nghiên cứu và đọc đúng kết quả** — kể cả khi kết quả là "model này không nên được dùng để predict outcome."
-
-**Stack:** PostgreSQL (Neon) · Python (Pandas, LightGBM, XGBoost, SHAP, scikit-learn) · FastAPI · React + Tailwind CSS · Groq/Claude/OpenAI (Text-to-SQL Agent)
-
-**Deploy:** Neon (DB) · Render (Backend) · Vercel (Frontend)
+- **Frontend (Vercel):** https://t1-performance-analytics-2020-to-20.vercel.app
+- **Backend (Render):** https://t1-analytics-backend.onrender.com (free tier, cold start 30–60 giây ở request đầu)
+- **Trạng thái:** hoàn thành (v1.0.0), đã deploy ổn định.
 
 ---
 
-## Data
+## 1. Dữ liệu
 
-- **Nguồn:** Match history thủ công thu thập, 2020–2025, chỉ các trận T1 tham gia
-- **Quy mô:** 903 games · 362 series · 338 players · 334 champions · 80 patches · 45 tournaments
-- **Schema:** Normalized 9 bảng (tournaments → series → games → game_teams → game_players, bans riêng)
+PostgreSQL (Neon, Singapore). Số liệu đã đối chiếu bằng `COUNT(*)`:
 
----
+| Bảng | Số dòng |
+|---|---|
+| games | 903 |
+| series | 362 |
+| players | 320 |
+| champions | 175 |
+| teams | 64 |
+| tournaments | 45 |
+| game_players | 9 030 |
+| game_teams | 1 806 |
+| bans | 9 020 |
 
-## 4 ML Models
+T1 có `team_id = 1`. Baseline "luôn đoán T1 thắng" = 582/903 = **64,45%**.
 
-### Model 1: Win Prediction from Draft + Player Form
+## 2. Tính năng
 
-**Hypothesis:** Liệu draft, meta context và player form có đủ để predict T1 thắng/thua?
+| Trang | Nội dung |
+|---|---|
+| Overview | Hero, thống kê tổng quan, win rate theo patch/giải/side, bảng Head-to-Head |
+| Players | 3 tab: Player Stats, Career Clustering (Model 3), Vs Opponent |
+| Matches | Tournament → Series → Game (3 cấp mở rộng), lọc theo ngày và giải |
+| Analytics → Meta Shifts | Phát hiện thay đổi meta theo champion (Model 2) |
+| Analytics → Win Prediction | Chỉ số mô hình, SHAP (Model 1); chi tiết từng fold chưa được lưu trong artifact nên trang không hiển thị |
+| Analytics → Synergy | Cặp champion cùng đội (Model 4) |
+| Analytics → Agent | Hỏi đáp Text-to-SQL, hiển thị theo intent |
+| Admin | CRUD + import dữ liệu. **Bị khoá ở bản demo** (modal "chức năng đang bị khoá") |
 
-**Approach:**
-- 314 features: champion one-hot, side, patch, rolling win rate 84-day window (Bayesian smoothing α=3), player-champion mastery
-- LightGBM + XGBoost, evaluate bằng `TimeSeriesSplit` 5-fold (không dùng random split vì temporal dependency)
-- SHAP values để explain model
+## 3. Mô hình ML (mô tả trung thực)
 
-**Kết quả:**
+Chi tiết phương pháp và hạn chế: [`docs/MODELS.md`](docs/MODELS.md).
 
-| Metric | LightGBM | XGBoost | Naive Baseline |
-|--------|----------|---------|----------------|
-| AUC (avg 5-fold) | 0.533 | 0.523 | 0.50 |
-| Accuracy | 55.7% | 54.7% | **64.45%** |
+| Model | Mục tiêu | Kết quả chính | Lưu ý |
+|---|---|---|---|
+| 1. Win Prediction | Dự đoán T1 thắng/thua (LightGBM + XGBoost, 314 feature, TimeSeriesSplit 5 fold) | LightGBM: AUC ≈ 0,533; accuracy 55,7% (XGBoost: 0,523 / 54,7%) | **Không có giá trị dự đoán thực tế**: accuracy thấp hơn baseline 64,45% gần 8,75 điểm %, AUC chỉ nhỉnh hơn ngẫu nhiên (0,50) |
+| 2. Meta Shift | Phát hiện bất thường win rate/presence của champion theo bucket 2 tuần | 254 sự kiện (sau gộp) | Chưa đối chiếu với patch notes; không cho biết buff hay nerf |
+| 3. Career Clustering | KMeans K=3 trên PCA 2D (26 feature) | 13 tuyển thủ T1 (≥25 trận), silhouette ≈ 0,7575 | Phân nhóm theo *hồ sơ sự nghiệp*, không phải lối chơi; mẫu nhỏ |
+| 4. Synergy | Lift của cặp champion cùng đội T1 | 527 cặp toàn thời gian (≥5 trận) | Lift không tách được hiệu ứng cặp khỏi sức mạnh từng champion; top cặp ít trận |
 
-**Model thua naive baseline** — đây là kết luận, không phải lỗi. SHAP analysis chỉ ra player form quan trọng hơn champion pick, consistent với quan điểm pro community về T1.
+Model 3 (kết quả cuối):
 
----
+| Cụm | Tuyển thủ | Ghi chú |
+|---|---|---|
+| Core Roster | Faker, Gumayusi, Canna, Ellim, Keria, Zeus, Oner, Teddy, Cuzz, Clozer | 10 người, ≈ 412 trận TB, win rate TB ≈ 64,2% |
+| Veteran | Effort, Doran | ≈ 145,5 trận TB, win rate ≈ 64,2% |
+| Outlier | Smash | 28 trận, win rate ≈ 53,6% |
 
-### Model 2: Meta Shift Detection
+## 4. Agent Text-to-SQL
 
-**Hypothesis:** Có thể detect được khi nào champion trải qua "meta shift" không?
+- Một câu hỏi → một lần gọi LLM (không nhớ hội thoại). LLM trả về SQL hoặc JSON `{"intent": "IRRELEVANT" | "AMBIGUOUS", "message": ...}`.
+- Response có `intent`: `CLEAR` / `AMBIGUOUS` / `IRRELEVANT` / `ERROR`.
+- Provider trừu tượng hoá qua `AGENT_PROVIDER`: Groq (mặc định; đặt `GROQ_MODEL=llama-3.3-70b-versatile`, code không có model mặc định), Claude, OpenAI, OpenRouter, Ollama.
+- An toàn: validator chỉ cho `SELECT` (kiểm tra bằng chuỗi, **không đủ mạnh**). Khuyến nghị dùng role Neon chỉ-đọc (xem `docs/DEPLOYMENT.md`).
 
-**Approach:**
-- Time series: mỗi champion × bucket 2 tuần → pick/ban/win rate, presence rate
-- Anomaly detection: composite Z-score = √(z_winrate² + z_presence²) so với rolling baseline 12 tuần
-- Volume filter: ≥5 picks+bans/bucket, ≥15 trong baseline
-- Consecutive event merging
-
-**Kết quả:** 5,178 champion-bucket data points → 302 raw events → **254 merged events**
-
-**Top finding:** Renekton (2024-07), win rate 75%, presence 31%, kéo dài 4 tuần — pattern rõ của buff/meta change.
-
----
-
-### Model 3: Player Career Clustering
-
-**Hypothesis:** Có thể phân nhóm T1 players theo career profile không?
-
-**Approach:**
-- KMeans K=3, features: overall/blue/red winrate, yearly winrate, champion pool stats, HHI specialization, career trend
-- RobustScaler + PCA(2D) để visualize
-- Silhouette Score: **0.76**
-
-**Kết quả:**
-
-| Cluster | Players | Avg Win Rate | Avg Games |
-|---------|---------|-------------|-----------|
-| Core Roster | Faker, Keria, Oner, Zeus, Gumayusi... | 65.7% | 709 |
-| Veteran | Effort, Doran | 64.2% | 145 |
-| Outlier | Smash | 53.6% | 28 |
-
----
-
-### Model 4: Champion Synergy Network
-
-**Hypothesis:** Champion nào T1 hay pick cùng nhau và synergy ra sao?
-
-**Approach:**
-- Generate pairs từ itertools.combinations(5 picks, 2) mỗi game
-- Synergy score: Bayesian smoothed win rate + lift = synergy_wr / global_baseline_wr (64.5%)
-- Lift > 1.0 = synergy dương so với baseline T1
-
-**Kết quả:** **527 unique pairs** · Top: Azir + Varus (lift 1.27) · Anti: Kindred + Nautilus (lift 0.42)
-
----
-
-## Text-to-SQL Agent
-
-Natural language query vào database — hỗ trợ nhiều LLM providers:
+## 5. Kiến trúc
 
 ```
-User: "Top 5 champion T1 pick nhiều nhất năm 2023?"
-Agent: SELECT c.name, COUNT(*) ... → Azir (42), Xayah (28), Sejuani (27)...
+CSV/nguồn dữ liệu ──ETL──▶ PostgreSQL (Neon)
+                              │
+              FastAPI (Render) ┤── ML artifacts (pkl/parquet, commit trong repo)
+                              │── Agent Text-to-SQL ──▶ LLM provider
+                              ▼
+                  React + Vite + Tailwind + Recharts (Vercel)
 ```
 
-**Providers:** Groq · Claude · OpenAI · OpenRouter · Ollama (local)
+Stack: PostgreSQL, FastAPI (Python 3.11.9), pandas/numpy, scikit-learn, LightGBM, XGBoost, SHAP, React 18, Vite, Tailwind CSS, Recharts, lucide-react.
 
-**Cấu hình hiện tại trên Backend redesign (OpenRouter):**
-```
-OPENROUTER_API_KEY=your_openrouter_api_key
-OPENROUTER_MODEL=your_openrouter_model
-```
+Ảnh champion lấy từ Riot Data Dragon (`backend/data/riot_champion_keys.json`); ảnh tuyển thủ nằm ở `backend/static/players`.
 
-Provider được cố định là `openrouter` trong cấu hình Agent của branch redesign; không cần `AGENT_PROVIDER` hoặc API key của provider khác.
-
----
-
-## Features
-
-- **Overview:** Win rate theo patch (area chart), Blue/Red side stats, meta shift events, head-to-head history
-- **Match History:** Tournament → Series → Game (3-level expand), filter date/tournament
-- **Players:** Career stats, champion pool (stacked bar + win rate line), yearly trend, vs-opponent matchup analysis, career clustering (PCA scatter plot)
-- **Meta Shifts:** Time series win rate + presence rate, shift event detection và table
-- **Win Prediction:** SHAP importance chart, fold timeline, insight cards
-- **Synergy Network:** Lift-based scoring table, type badges, anti-synergy analysis
-- **Analytics Agent:** Chat interface, SQL viewer với copy button, data table
-- **Admin:** Import Excel + CRUD master data (champions, players, teams, tournaments)
-
----
-
-## Kiến trúc
-
-```
-Excel Data (903 games)
-    ↓ ETL (Python/SQLAlchemy)
-PostgreSQL (Neon serverless)
-    ↓ Feature Engineering
-    ├── Model 1: LightGBM/XGBoost (win prediction)
-    ├── Model 2: Z-score anomaly (meta shift)
-    ├── Model 3: KMeans clustering (player profiles)
-    └── Model 4: Synergy graph (champion pairs)
-    ↓ FastAPI (cache layer, 9 routers)
-    ↓ React + Tailwind CSS (8 pages)
-```
-
----
-
-## Environment variables (Backend)
-
-- `ADMIN_WRITE_ENABLED=false` (default): khóa toàn bộ thao tác ghi của Admin API, bao gồm import preview/import và CRUD. Chỉ đặt `true` khi chủ động cho phép ghi dữ liệu.
-- `ADMIN_API_KEY`: khóa xác thực Admin API; tiếp tục được áp dụng như hiện tại.
-- `CORS_ORIGINS`: danh sách origin cố định, phân tách bằng dấu phẩy.
-- `CORS_ORIGIN_REGEX`: regex bổ sung cho các origin preview Vercel. Mặc định cho phép các subdomain HTTPS thuộc `t1-performance-analytics*.vercel.app`. Không dùng wildcard origin.
-
-## Chạy local
+## 6. Chạy local
 
 ```bash
-# 1. Start PostgreSQL
-docker compose up postgres -d
+# Cấu hình: backend và docker compose đều đọc file .env ở THƯ MỤC GỐC (không phải backend/.env)
+cp backend/.env.example .env    # điền POSTGRES_*, DATABASE_URL, GROQ_API_KEY
 
-# 2. Import data
-python backend/app/etl.py \
-  --file "data/csv/T1MatchHistory_2020-2025.xlsx" \
-  --db-url "postgresql://t1_user:password@localhost:5433/t1_analytics"
+# Database (cổng host 5433)
+docker compose up postgres -d   # lần đầu tự nạp database/init/01_schema.sql (chỉ schema, chưa có dữ liệu)
 
-# 3. Build ML models
+# Backend
 cd backend
-python -m app.pipeline.features
-python -m app.pipeline.train_model1
-python -m app.pipeline.model2_meta_shift
-python -m app.pipeline.model3_player_clustering
-python -m app.pipeline.model4_synergy_network
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+# Nạp dữ liệu (file Excel không có trong repo)
+python -m app.etl --file "../data/csv/T1MatchHistory_2020-2025.xlsx" --db-url "<DATABASE_URL local>"
+uvicorn app.main:app --reload
 
-# 4. Start backend
-uvicorn app.main:app --reload --port 8000
-
-# 5. Start frontend
+# Frontend (terminal khác, từ thư mục gốc)
 cd frontend
-npm install && npm run dev
+npm install
+cp .env.example .env            # VITE_API_URL=http://localhost:8000 (không có dấu "/" cuối)
+npm run dev
 ```
 
----
+Biến môi trường: xem `backend/.env.example` và `frontend/.env.example`. Hướng dẫn deploy: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
-## API Endpoints
+## 7. API chính
+
+`/api/health` · `/api/champions` · `/api/model1/{info,shap-importance}` · `/api/model2/{timeseries/{id},shift-events,top-presence}` · `/api/matches{,/tournaments,/{series_id},/game/{game_id}}` · `/api/stats/{winrate-by-patch,winrate-by-tournament,winrate-by-side,player-winrates,player/{id},head-to-head,opponents,player/{id}/vs-opponent,player-clusters,synergy,synergy/top-pairs}` · `POST /api/agent/ask` · `/api/admin/*` · `POST /api/refresh-cache`
+
+## 8. Hạn chế đã biết
+
+1. Model 1 không thắng baseline — đây là kết quả trung thực, không phải lỗi pipeline.
+2. Model 2 và 4 chưa được kiểm chứng ngoài dữ liệu (patch notes, A/B).
+3. Model 3 chỉ có 13 điểm dữ liệu; kết luận mang tính mô tả.
+4. Agent không có bộ nhớ hội thoại; validator SQL dựa trên chuỗi.
+5. Admin API chỉ kiểm tra header `X-Admin-Key` khi có `ADMIN_API_KEY` hoặc `ENV=production`; nếu thiếu cả hai thì không có xác thực. Thao tác ghi còn được chặn bởi cờ `ADMIN_WRITE_ENABLED` (mặc định tắt) và UI bị khoá.
+6. Render free tier: cold start; Neon free tier: giới hạn 10 kết nối (đặt `DB_POOL_SIZE=3`, `DB_MAX_OVERFLOW=5`; mặc định trong code là 10/20).
+7. Một số ảnh tuyển thủ thiếu (UI dùng chữ cái đầu làm fallback).
+
+## 9. Cấu trúc thư mục (rút gọn)
 
 ```
-GET  /api/champions
-GET  /api/model1/info
-GET  /api/model1/shap-importance
-GET  /api/model2/timeseries/{champion_id}
-GET  /api/model2/shift-events
-GET  /api/model2/top-presence
-GET  /api/matches/tournaments
-GET  /api/matches/{series_id}/games
-GET  /api/matches/game/{game_id}/detail
-GET  /api/stats/winrate-by-patch
-GET  /api/stats/winrate-by-tournament
-GET  /api/stats/winrate-by-side
-GET  /api/stats/player-winrates
-GET  /api/stats/player/{player_id}
-GET  /api/stats/head-to-head
-GET  /api/stats/opponents
-GET  /api/stats/player/{player_id}/vs-opponent
-GET  /api/stats/player-clusters
-GET  /api/stats/synergy
-GET  /api/stats/synergy/top-pairs
-POST /api/agent/ask
-POST /api/admin/import/preview
-POST /api/admin/import
-GET  /api/admin/import/template
-GET  /api/refresh-cache
+backend/   app/{api,agents,core,pipeline,utils}, app/etl.py, data/ (ML artifact), static/{champions,players}, requirements.txt, runtime.txt
+frontend/  src/{pages,components,config,lib,styles}, vercel.json
+docs/      DEPLOYMENT.md, MODELS.md, CLOSEOUT_CHECKLIST.md
+database/  init/01_schema.sql
+docker-compose.yml
 ```
 
----
+## 10. Tác giả
 
-## Những gì học được
-
-- **Negative result là kết quả hợp lệ** — biết tại sao model fail quan trọng hơn ép accuracy cao
-- **TimeSeriesSplit** thay vì random split khi data có temporal dependency
-- **Volume threshold** trong anomaly detection — Z-score trên sample nhỏ cho kết quả cực đoan giả tạo
-- **Schema mismatch debugging** — silent fail khi tên cột sai case, chỉ phát hiện qua cross-check nhiều bước
-- **Bayesian smoothing** để tránh noise từ champion ít picks
-- **Multi-provider LLM architecture** — abstract base class cho phép switch provider không cần sửa code chính
-
----
-
-## Roadmap
-
-- [ ] Player-level meta shift detection
-- [ ] Thêm data LCK 2026 (real-time update)
-- [ ] Champion counter-pick analysis
-- [x] Deploy production (Neon + Render + Vercel)
-- [x] Text-to-SQL Agent
-- [x] Admin panel với import Excel
+Giang (K) — dự án portfolio đầu tiên, hướng AI Engineer.
